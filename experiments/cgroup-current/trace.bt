@@ -1,0 +1,35 @@
+// Measure how long each zswap compression and decompression takes, one histogram per cgroup.
+// Method 1: charge each operation to the cgroup of the thread that runs it
+// (Does not take into account background compression/decompression)
+
+
+kprobe:crypto_acomp_compress
+{
+    @start_compress[tid] = nsecs; // tid for thread id 
+}
+
+kretprobe:crypto_acomp_compress
+/@start_compress[tid]/
+{
+    // cgroup = id of the cgroup the current thread belongs to
+    @compress_ns[cgroup] = hist(nsecs - @start_compress[tid]);
+    delete(@start_compress[tid]);
+}
+
+kprobe:crypto_acomp_decompress
+{
+    @start_decompress[tid] = nsecs;
+}
+
+kretprobe:crypto_acomp_decompress
+/@start_decompress[tid]/
+{
+    @decompress_ns[cgroup] = hist(nsecs - @start_decompress[tid]);
+    delete(@start_decompress[tid]);
+}
+
+END
+{
+    clear(@start_compress);
+    clear(@start_decompress);
+}
