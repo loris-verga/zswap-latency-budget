@@ -2,3 +2,4 @@ linux/
 vm/*
 !vm/.gitkeep
 build.log
+.venv/
