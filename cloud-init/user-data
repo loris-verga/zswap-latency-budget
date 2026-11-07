@@ -1,0 +1,30 @@
+#cloud-config
+
+# Name of the VM
+hostname: zswap-vm
+# Allow SSH login with a password
+ssh_pwauth: true
+
+users:
+  # Login name
+  - name: advos
+    # Default shell
+    shell: /bin/bash
+    # Can use sudo without typing the password
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    # Allow password login for this user
+    lock_passwd: false
+    # The password
+    plain_text_passwd: advos
+
+# Packages installed on first boot: eBPF tracing tool, memory stress generator
+packages: [bpftrace, stress-ng]
+
+# Commands run once on first boot
+runcmd:
+  # Format the second disk (vdb) as swap, labelled "zswapdisk"
+  - mkswap -L zswapdisk /dev/vdb
+  # Make it a swap disk at every boot
+  - echo "LABEL=zswapdisk none swap sw 0 0" >> /etc/fstab
+  # Turn the swap on now
+  - swapon -a

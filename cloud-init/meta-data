@@ -1,0 +1,4 @@
+# Identity of the VM
+instance-id: zswap-vm
+# Name of the VM (same as hostname in user-data)
+local-hostname: zswap-vm
