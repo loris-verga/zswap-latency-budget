@@ -6,3 +6,4 @@ build.log
 results/*
 !results/.gitkeep
 ty.toml
+__pycache__/
