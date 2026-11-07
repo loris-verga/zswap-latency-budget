@@ -3,3 +3,6 @@ vm/*
 !vm/.gitkeep
 build.log
 .venv/
+results/*
+!results/.gitkeep
+ty.toml
