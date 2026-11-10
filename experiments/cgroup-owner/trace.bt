@@ -1,0 +1,66 @@
+// Measure how long each zswap compression and decompression takes, one histogram per cgroup.
+// Method 2: charge each operation to the cgroup that owns the memory
+// (also take into account when a background kernel thread like kswapd does the work)
+
+// zswap starts storing a page (arg0 = the folio): remember its owner for this thread.
+// folio->memcg_data = address of the owner's obj_cgroup + flags in the last 3 bits (& ~7 clears them)
+kprobe:zswap_store
+{
+    $folio = (struct folio *)arg0;
+    $objcg = (struct obj_cgroup *)($folio->memcg_data & ~7);
+    @owner[tid] = $objcg->memcg->css.cgroup->kn->id;
+}
+
+kretprobe:zswap_store
+{
+    delete(@owner[tid]);
+}
+
+// Only time compressions done by zswap (other kernel users of this API are ignored)
+kprobe:crypto_acomp_compress
+/has_key(@owner, tid)/
+{
+    @start_compress[tid] = nsecs;
+}
+
+kretprobe:crypto_acomp_compress
+/@start_compress[tid]/
+{
+    // @owner[tid] = id of the cgroup owning the page being compressed
+    @compress_ns[@owner[tid]] = hist(nsecs - @start_compress[tid]);
+    delete(@start_compress[tid]);
+}
+
+// zswap reads a page back (arg0 = the zswap entry, which stores its owner)
+kprobe:zswap_decompress
+{
+    $entry = (struct zswap_entry *)arg0;
+    @decompress_owner[tid] = $entry->objcg->memcg->css.cgroup->kn->id;
+}
+
+kretprobe:zswap_decompress
+{
+    delete(@decompress_owner[tid]);
+}
+
+// Only time decompressions done by zswap
+kprobe:crypto_acomp_decompress
+/has_key(@decompress_owner, tid)/
+{
+    @start_decompress[tid] = nsecs;
+}
+
+kretprobe:crypto_acomp_decompress
+/@start_decompress[tid]/
+{
+    @decompress_ns[@decompress_owner[tid]] = hist(nsecs - @start_decompress[tid]);
+    delete(@start_decompress[tid]);
+}
+
+END
+{
+    clear(@owner);
+    clear(@decompress_owner);
+    clear(@start_compress);
+    clear(@start_decompress);
+}

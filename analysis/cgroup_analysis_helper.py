@@ -33,7 +33,13 @@ def add_cgroup_names(df, path):
     file written in the VM (cgroup_id,name; the root cgroup has an empty name)."""
     cgroups = pd.read_csv(path, keep_default_na=False)
     cgroups["name"] = cgroups["name"].replace("", "/ (root)")
-    return df.merge(cgroups, on="cgroup_id", how="left")
+    df = df.merge(cgroups, on="cgroup_id", how="left")
+    # a cgroup deleted before the list was saved has no name
+    # should not happen 
+    df["name"] = df["name"].fillna("unknown")
+    # id 0: zswap page not charged to any cgroup (null memcg read as 0)
+    df.loc[df["cgroup_id"] == 0, "name"] = "no cgroup (id 0)"
+    return df
 
 
 def short(ns):
