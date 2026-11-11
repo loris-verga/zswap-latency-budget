@@ -2,12 +2,52 @@
 // Method 1: charge each operation to the cgroup of the thread that runs it
 // (Does not take into account background compression/decompression)
 
+/*
+ * Maps
+ *   @in_zswap_store[tid]        present while thread tid is inside zswap_store
+ *   @in_zswap_decompress[tid]   present while thread tid is inside zswap_decompress
+ *   @start_compress[tid]        start time (ns) of the compression in progress
+ *   @start_decompress[tid]      start time (ns) of the decompression in progress
+ *   @compress_ns[cgroup]        output: histogram of compression latencies per cgroup
+ *   @decompress_ns[cgroup]      output: histogram of decompression latencies per cgroup
+ */
 
-kprobe:crypto_acomp_compress
+/**
+ * Entry of zswap_store(struct folio *folio), called when the kernel evicts a page to zswap.
+ * @writes @in_zswap_store[tid]
+ */
+kprobe:zswap_store
 {
-    @start_compress[tid] = nsecs; // tid for thread id 
+    @in_zswap_store[tid] = 1; // Setting the entry with key "tid" with value 1 make /has_key return true
 }
 
+/**
+ * Return of zswap_store: undo the entry probe.
+ * @writes @in_zswap_store[tid] (deleted)
+ */
+kretprobe:zswap_store
+{
+    delete(@in_zswap_store[tid]); // Deleting the entry with key "tid" make /has_key return false
+}
+
+/**
+ * Conditional kprobe on the entry of crypto_acomp_compress: the probe fires on every call,
+ * but the filter /has_key(...)/ runs the body only if this thread is inside zswap_store
+ * (calls from other kernel users of this API are ignored).
+ * @reads  @in_zswap_store[tid]
+ * @writes @start_compress[tid]
+ */
+kprobe:crypto_acomp_compress
+/has_key(@in_zswap_store, tid)/
+{
+    @start_compress[tid] = nsecs; // tid for thread id
+}
+
+/**
+ * Return of crypto_acomp_compress: add the elapsed time to the histogram of the current thread's cgroup.
+ * @reads  @start_compress[tid]
+ * @writes @compress_ns[cgroup], @start_compress[tid] (deleted)
+ */
 kretprobe:crypto_acomp_compress
 /@start_compress[tid]/
 {
@@ -16,11 +56,42 @@ kretprobe:crypto_acomp_compress
     delete(@start_compress[tid]);
 }
 
+/**
+ * Entry of zswap_decompress(struct zswap_entry *entry, struct folio *folio), called when zswap
+ * reads a page back (page fault) or writes it back to the swap device.
+ * @writes @in_zswap_decompress[tid]
+ */
+kprobe:zswap_decompress
+{
+    @in_zswap_decompress[tid] = 1;
+}
+
+/**
+ * Return of zswap_decompress: undo the entry probe.
+ * @writes @in_zswap_decompress[tid] (deleted)
+ */
+kretprobe:zswap_decompress
+{
+    delete(@in_zswap_decompress[tid]);
+}
+
+/**
+ * Conditional kprobe on the entry of crypto_acomp_decompress: the probe fires on every call,
+ * but the filter /has_key(...)/ runs the body only if this thread is inside zswap_decompress.
+ * @reads  @in_zswap_decompress[tid]
+ * @writes @start_decompress[tid]
+ */
 kprobe:crypto_acomp_decompress
+/has_key(@in_zswap_decompress, tid)/
 {
     @start_decompress[tid] = nsecs;
 }
 
+/**
+ * Return of crypto_acomp_decompress: add the elapsed time to the histogram of the current thread's cgroup.
+ * @reads  @start_decompress[tid]
+ * @writes @decompress_ns[cgroup], @start_decompress[tid] (deleted)
+ */
 kretprobe:crypto_acomp_decompress
 /@start_decompress[tid]/
 {
@@ -28,8 +99,13 @@ kretprobe:crypto_acomp_decompress
     delete(@start_decompress[tid]);
 }
 
+/**
+ * End of the trace: clear the helper maps so that only the histograms are printed.
+ */
 END
 {
+    clear(@in_zswap_store);
+    clear(@in_zswap_decompress);
     clear(@start_compress);
     clear(@start_decompress);
 }
