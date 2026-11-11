@@ -4,7 +4,7 @@
 
 ```bash
 ./setup/x86/download-image.sh   # download the Ubuntu image
-./setup/x86/run-vm.sh           # boot the VM on Ubuntu's kernel (leave it running)
+./setup/x86/run-vm.sh           # create vm disk, swap disk, user and boot the VM on Ubuntu's kernel 
 ./setup/build-kernel.sh         # in another terminal: build the Linux v7.1 kernel with zswap, cgroups, PSI and eBPF inside the VM (long), install it, reboot
 ```
 
