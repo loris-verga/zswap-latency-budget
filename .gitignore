@@ -7,3 +7,4 @@ results/*
 !results/.gitkeep
 ty.toml
 __pycache__/
+.vscode/
