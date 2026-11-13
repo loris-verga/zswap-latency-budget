@@ -1,0 +1,175 @@
+// Measure how long each zswap compression and decompression takes, per cgroup and per second.
+// Charge each operation to the cgroup that owns the memory, whichever thread runs it
+// (also take into account when a background kernel thread like kswapd does the work)
+
+/*
+ * Maps
+ *   @in_zswap_store[tid]        1 while thread tid is inside zswap_store
+ *   @in_zswap_decompress[tid]   1 while thread tid is inside zswap_decompress
+ *   @owner[tid]                 while thread tid is inside zswap_store: id of the cgroup owning the page
+ *   @decompress_owner[tid]      while thread tid is inside zswap_decompress: id of the cgroup owning the page
+ *   @start_compress[tid]        start time (ns) of the compression in progress
+ *   @start_decompress[tid]      start time (ns) of the decompression in progress
+ *   @compress_ns[owner, sync]   output: histogram of compression latencies since the start
+ *   @decompress_ns[owner, sync] output: histogram of decompression latencies since the start
+ *   @compress[owner, sync]      output: count of compressions operations, average and total of decompression latencies since the start
+ *   @decompress[owner, sync]    output: count of decompressions operations, average and total of decompression latencies since the start
+ *
+ * The four output maps are never cleared while the trace runs: they only grow, and the reader takes the difference
+ * between two seconds (parse_trace in zswap_metrics.py). Clearing them every second lost events: bpftrace prints a map
+ * and clears it in two steps, and every event in between was erased without being printed (up to 0.4 % under
+ * pressure on the whole VM, when bpftrace itself is slowed down).
+ *
+ * sync = 1 if the running thread belongs to the owner cgroup (the application waits for the operation),
+ *        0 if another thread did the work for it (kswapd, zswap writeback, direct reclaim from another cgroup)
+ */
+
+/**
+ * Entry of zswap_store(struct folio *folio), called when the kernel evicts a page to zswap:
+ * remember the page's owner for this thread.
+ * folio->memcg_data = address of the owner's obj_cgroup + flags in the last 3 bits (We use "& ~7" to clear the flags)
+ * @writes @in_zswap_store[tid], @owner[tid]
+ */
+kfunc:zswap_store
+{
+    $folio = args->folio;
+    $objcg = (struct obj_cgroup *)($folio->memcg_data & ~7);
+    @owner[tid] = $objcg->memcg->css.cgroup->kn->id;
+    // The variable in_zswap_store is required because we cannot only use test of presence of key tid in 
+    // owner since @owner[tid] with a missing key return 0 and tid 0 exists. 
+    @in_zswap_store[tid] = 1; 
+}
+
+/**
+ * Return of zswap_store: clear owner id and set in_zswap_store to false
+ * @writes @in_zswap_store[tid], @owner[tid] (deleted)
+ */
+kretfunc:zswap_store
+{
+    delete(@in_zswap_store[tid]);
+    delete(@owner[tid]);
+}
+
+/**
+ * Conditional probe on the entry of crypto_acomp_compress: the probe fires on every call,
+ * but the filter runs the body only if this thread is inside zswap_store
+ * (calls from other kernel users of this API are ignored).
+ * @reads  @in_zswap_store[tid]
+ * @writes @start_compress[tid]
+ */
+kfunc:crypto_acomp_compress
+/@in_zswap_store[tid]/
+{
+    @start_compress[tid] = nsecs;
+}
+
+/**
+ * Return of crypto_acomp_compress: add the elapsed time to the histogram and the stats of the page's owner.
+ * @reads  @start_compress[tid], @owner[tid]
+ * @writes @compress_ns[owner, sync], @compress[owner, sync], @start_compress[tid] (deleted)
+ */
+kretfunc:crypto_acomp_compress
+/@start_compress[tid]/
+{
+    // @owner[tid] = id of the cgroup owning the page being compressed
+    // cgroup = id of the cgroup of the running thread
+    $elapsed = nsecs - @start_compress[tid];
+    // sync = 1 if the running thread belongs to the owner cgroup: the application did the work itself and waited for it
+    // (synchronous, e.g. direct reclaim or a page fault); 0 if a background thread did it (kswapd, writeback)
+    $sync = cgroup == @owner[tid] ? 1 : 0;
+    // Add latency of compression to histogram
+    @compress_ns[@owner[tid], $sync] = hist($elapsed);
+    // Update counter of compress operation, average compression latency and total compression latency
+    @compress[@owner[tid], $sync] = stats($elapsed);
+    // Remove the entry so that if the function compress is called a second time by another API, the 
+    // unrelated compression is not counted
+    delete(@start_compress[tid]);
+}
+
+/**
+ * Entry of zswap_decompress(struct zswap_entry *entry, struct folio *folio), called when zswap
+ * reads a page back (page fault) or writes it back to the swap device:
+ * remember the page's owner, stored in the zswap entry, for this thread.
+ * @writes @in_zswap_decompress[tid], @decompress_owner[tid]
+ */
+kfunc:zswap_decompress
+{
+    $entry = args->entry;
+    @decompress_owner[tid] = $entry->objcg->memcg->css.cgroup->kn->id;
+    @in_zswap_decompress[tid] = 1;
+}
+
+/**
+ * Return of zswap_decompress: undo the entry probe.
+ * @writes @in_zswap_decompress[tid], @decompress_owner[tid] (deleted)
+ */
+kretfunc:zswap_decompress
+{
+    delete(@in_zswap_decompress[tid]);
+    delete(@decompress_owner[tid]);
+}
+
+/**
+ * Conditional probe on the entry of crypto_acomp_decompress: the probe fires on every call,
+ * but the filter runs the body only if this thread is inside zswap_decompress.
+ * @reads  @in_zswap_decompress[tid]
+ * @writes @start_decompress[tid]
+ */
+kfunc:crypto_acomp_decompress
+/@in_zswap_decompress[tid]/
+{
+    @start_decompress[tid] = nsecs;
+}
+
+/**
+ * Return of crypto_acomp_decompress: add the elapsed time to the histogram and the stats of the page's owner.
+ * @reads  @start_decompress[tid], @decompress_owner[tid]
+ * @writes @decompress_ns[owner, sync], @decompress[owner, sync], @start_decompress[tid] (deleted)
+ */
+kretfunc:crypto_acomp_decompress
+/@start_decompress[tid]/
+{
+    $elapsed = nsecs - @start_decompress[tid];
+    $sync = cgroup == @decompress_owner[tid] ? 1 : 0;
+    @decompress_ns[@decompress_owner[tid], $sync] = hist($elapsed);
+    @decompress[@decompress_owner[tid], $sync] = stats($elapsed);
+    delete(@start_decompress[tid]);
+}
+
+/**
+ * Every second: print the histograms and stats (cumulative), then a timestamp that closes the second.
+ * The timestamp comes last so that a live reader knows the second is complete as soon as it reads it.
+ * With -f json, each printf/print is one JSON line (to a file with -o, or to stdout for a live reader (the controller)).
+ * @reads  @compress_ns, @decompress_ns, @compress, @decompress (printed, not cleared)
+ */
+interval:s:1
+{
+    print(@compress_ns);
+    print(@decompress_ns);
+    print(@compress);
+    print(@decompress);
+    printf("%llu\n", nsecs);
+}
+
+/**
+ * End of the trace: print the maps one last time like interval:s:1 does,
+ * then clear every map so that bpftrace prints nothing else on exit
+ */
+END
+{
+    print(@compress_ns);
+    print(@decompress_ns);
+    print(@compress);
+    print(@decompress);
+    printf("%llu\n", nsecs);
+    clear(@compress_ns);
+    clear(@decompress_ns);
+    clear(@compress);
+    clear(@decompress);
+    clear(@in_zswap_store);
+    clear(@in_zswap_decompress);
+    clear(@owner);
+    clear(@decompress_owner);
+    clear(@start_compress);
+    clear(@start_decompress);
+}
