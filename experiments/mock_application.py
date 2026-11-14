@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Mock application
 
   Workload: the application writes 1 GB of data once, then does 8M writes to pages picked at random.
