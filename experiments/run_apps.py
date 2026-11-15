@@ -28,13 +28,13 @@ import csv
 import glob
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
+from bpftrace_process import start_bpftrace, stop_bpftrace
 from zswap_metrics import STAT_FIELDS, parse_trace, read_cgroup
 
 EXPERIMENTS = Path(__file__).resolve().parent
@@ -81,10 +81,8 @@ def start_recording(out, apps):
     First_tick is set once the first rows are
     written, a reference reading taken before any workload starts."""
 
-    # Launch bpftrace process 
-    # -B line: bpftrace sends each line as soon as it is written, not in blocks (its stdout is a pipe)
-    bpftrace = subprocess.Popen(["bpftrace", "-B", "line", "-f", "json", EXPERIMENTS / "trace.bt"],
-                                stdout=subprocess.PIPE, text=True)
+    # Launch bpftrace process
+    bpftrace = start_bpftrace()
 
     # Create the boolean flag "the first tick has happenened", which is defaulted to false
     first_tick = threading.Event()
@@ -96,17 +94,17 @@ def start_recording(out, apps):
             metrics = csv.DictWriter(metrics_file, fieldnames=METRIC_FIELDS)
             metrics.writeheader()
 
-            # copy_lines saves each line of bpftrace to trace.json as it passes; parse_trace is only used here
-            # to know when a second is complete ("tick") and its time t. The loop ends when bpftrace exits.
-            for kind, row in parse_trace(copy_lines(bpftrace.stdout, file=trace)):
-                if kind == "tick":
-                    # Read the kernel's counters of each cgroup now, with the same t as the trace,
-                    # so that the analysis can join the two files on t
-                    for app in apps:
-                        metrics.writerow({"t": row["t"], **read_cgroup(app["cgroup"])})
+            # One iteration per second (a "tick"), until bpftrace exits. copy_lines saves each line of bpftrace
+            # to trace.json as it passes. Only t, the timestamp of the second, is used here: the stats and
+            # histograms that parse_trace also returns are ignored (the analysis reads them later from trace.json).
+            for t, _, _ in parse_trace(copy_lines(bpftrace.stdout, file=trace)):
+                # Read the kernel's counters of each cgroup now, with the same t as the trace,
+                # so that the analysis can join the two files on t
+                for app in apps:
+                    metrics.writerow({"t": t, **read_cgroup(app["cgroup"])})
 
-                    # Tell the main thread that the first reading is written (no effect after the first time)
-                    first_tick.set() # flag first_tick becomes true 
+                # Tell the main thread that the first reading is written (no effect after the first time)
+                first_tick.set() # flag first_tick becomes true
 
     # Run the function record on the second thread
     thread = threading.Thread(target=record)
@@ -235,9 +233,7 @@ def main():
     finally:
         # Stop the recording: bpftrace prints its maps one last time, and the recorder thread writes them
         if bpftrace is not None:
-            if bpftrace.poll() is None:
-                bpftrace.send_signal(signal.SIGINT) # same signal as ctrl + C
-            bpftrace.wait()
+            stop_bpftrace(bpftrace)
             recorder.join()
         POOL_PERCENT.write_text(initial_zswap_pool_size) # restore original pool size 
         for app in apps:
