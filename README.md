@@ -23,7 +23,7 @@ The VM then reboots on the new kernel (and so will the next `run-vm.sh`). Once i
 ssh -p 2222 advos@localhost bash < setup/check-config.sh
 ```
 
-Expected output (`USED` can be more than `0B`):
+Expected output:
 
 ```
 kernel:     7.1.0
@@ -34,15 +34,3 @@ NAME     TYPE      SIZE USED PRIO
 /dev/vdb partition   8G   0B   -2
 ```
 
-The kernel options of both setups are in `setup/kernel.config`.
-
-## Run an experiment
-
-With the VM running:
-
-```bash
-./run-experiment.sh cgroup-owner   # results go to results/cgroup-owner/
-ssh -p 2222 advos@localhost        # log in to the VM
-```
-
-Final measurements are all done on the same x86 machine.
