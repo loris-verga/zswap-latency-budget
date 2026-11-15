@@ -95,8 +95,8 @@ def start_recording(out, apps):
             metrics.writeheader()
 
             # One iteration per second (a "tick"), until bpftrace exits. copy_lines saves each line of bpftrace
-            # to trace.json as it passes. Only t, the timestamp of the second, is used here: the stats and
-            # histograms that parse_trace also returns are ignored (the analysis reads them later from trace.json).
+            # to trace.json as it passes. We only read t, in order to synchronize the measures with the ones of 
+            # ebpf. The stats and histogram (output of parse_trace) are ignored here. 
             for t, _, _ in parse_trace(copy_lines(bpftrace.stdout, file=trace)):
                 # Read the kernel's counters of each cgroup now, with the same t as the trace,
                 # so that the analysis can join the two files on t
