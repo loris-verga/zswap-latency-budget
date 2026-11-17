@@ -68,8 +68,8 @@ def parse_trace(lines):
                                 "count": count,
                             })
 
-# Fields of memory.stat kept by read_cgroup
-STAT_FIELDS = ["zswap", "zswapped", "zswpin", "zswpout", "zswpwb"]
+# Fields of memory.stat kept by read_cgroup: zswap, and swap-device activity (pages)
+STAT_FIELDS = ["zswap", "zswapped", "zswpin", "zswpout", "zswpwb", "pswpin", "pswpout"]
 
 def read_cgroup(path):
     """Read the memory files of one cgroup (e.g. /sys/fs/cgroup/test) now and return a dict:
@@ -78,11 +78,16 @@ def read_cgroup(path):
       zswap, zswapped  compressed and original bytes stored in zswap (memory.stat)
       zswpin, zswpout, zswpwb   pages loaded, stored, written back since the cgroup was created (memory.stat)
       psi_some_us, psi_full_us  total time (µs) some / all of its tasks were stalled on memory (memory.pressure)
+      memory_current   bytes of RAM used (memory.current)
+      swap_current     bytes of swap space in use, zswap-held pages included (memory.swap.current)
+      pswpin, pswpout  pages read from / written to the swap disk (memory.stat)
     Counters only grow: the rate over an interval is the difference between two reads."""
     row = {"cgroup_id": os.stat(path).st_ino}
 
     with open(f"{path}/memory.current") as f:
         row["memory_current"] = int(f.read())
+    with open(f"{path}/memory.swap.current") as f:
+        row["swap_current"] = int(f.read())
 
     # memory.stat: one "name value" pair per line
     with open(f"{path}/memory.stat") as f:

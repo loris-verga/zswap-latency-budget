@@ -27,7 +27,7 @@ def add_cgroup_names(df, path):
 
 
 # Columns of metrics.csv that only grow (counters)
-COUNTERS = ["zswpin", "zswpout", "zswpwb", "psi_some_us", "psi_full_us"]
+COUNTERS = ["zswpin", "zswpout", "zswpwb", "pswpin", "pswpout", "psi_some_us", "psi_full_us"]
 
 
 def load_run(run_dir):

@@ -7,7 +7,7 @@ APPS = {"mock": "mock_application.py",
         "streaming": "streaming_application.py"}
 LEVELS = {"mild": "900M", "tight": "800M"}   # memory.max of each app: the two pressure levels
 ZSWAP = "300M"                               # fixed memory.zswap.max of each app
-REPEATS = 5
+REPEATS = 2
 
 
 def run(folder, names, mem, zswap):
