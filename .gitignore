@@ -8,3 +8,4 @@ results/*
 ty.toml
 __pycache__/
 .vscode/
+.idea/
