@@ -115,7 +115,10 @@ def start_recording(out, apps):
 
 def wait_first_tick(bpftrace, first_tick):
     """Wait until the recording has its reference reading. Stop if bpftrace exits first (e.g. the script does not
-    compile: its error is printed above) or after 60 s."""
+    compile: its error is printed above) or after 60 s.
+    The analysis turns the cumulative counters into per-second values by subtracting the previous reading,
+    so the first reading of the trace and of memory.stat is only a starting point. Starting the workloads after it
+    ensures that no operation happens before that starting point, so none is lost."""
     deadline = time.monotonic() + 60
     while not first_tick.wait(0.2):
         if bpftrace.poll() is not None:
