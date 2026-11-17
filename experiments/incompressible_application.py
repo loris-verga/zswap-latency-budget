@@ -7,7 +7,7 @@ import random
 MB = 2**20
 PAGE = 4096
 PAGES = 1024 * MB // PAGE
-TOUCHES = 6_000_000
+TOUCHES = 8_000_000
 
 data = bytearray(os.urandom(PAGE) * PAGES)  # random content, cannot be compressed much
 
