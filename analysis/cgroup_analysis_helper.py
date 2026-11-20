@@ -87,13 +87,12 @@ def load_run(run_dir):
 
 
 def compare_ebpf_with_kernel(run):
-    """Validation: run.seconds with, per second and per watched cgroup, the eBPF counts minus the kernel's counts
-    of the same second, in three more columns.
-    Both differences should stay near 0 (only timing noise, eBPF and the cgroup files are read a few ms apart):
-      zswpin_zswpwb   = zswpin + zswpwb
-      compress_diff   = compress_count - zswpout            (a page stored in zswap = one compression;
-                        a compression whose page is then rejected counts for eBPF but not for zswpout)
-      decompress_diff = decompress_count - (zswpin + zswpwb) (zswap decompresses a page to load it or to write it back)"""
+    """Check that the eBPF trace counts the same zswap operations as the kernel.
+    Return run.seconds  with three more columns:
+      zswpin_zswpwb    decompressions counted by the kernel = zswpin + zswpwb
+      compress_diff    compress_count - zswpout: compressions counted by eBPF minus those counted by the kernel
+      decompress_diff  decompress_count - zswpin_zswpwb: the same for decompressions
+      """
     s = run.seconds
     return s.assign(zswpin_zswpwb=s["zswpin"] + s["zswpwb"],
                     compress_diff=s["compress_count"] - s["zswpout"],
@@ -101,20 +100,14 @@ def compare_ebpf_with_kernel(run):
 
 
 def ops_by_cgroup(run):
-    """Totals over the run per cgroup, operation and sync (1 = the application's own thread, 0 = a thread working for it):
-    number of operations, total time and average time per operation."""
+    """Totals over the run per cgroup of the number of operations, total time and average time per operation"""
     totals = run.stats.groupby(["name", "operation", "sync"], as_index=False)[["count", "total_ns"]].sum()
     totals["average_ns"] = totals["total_ns"] / totals["count"]
     return totals
 
 
 def load_bpf_progs(run_dir):
-    """The counters of the trace's BPF programs at the end of a run (bpf_progs.json, written by run_apps.py):
-    one row per program with id, type, name, recursion_misses (events the program dropped because it was already
-    running on the CPU; should be 0 or negligible), run_cnt and run_time_ns (number of runs and total time, only
-    counted when kernel.bpf_stats_enabled = 1, see experiments/overhead.sh).
-    bpftool omits a counter when it is 0 or not counted: those become 0. Only the program types bpftrace uses here
-    are kept: tracing (kfunc/kretfunc) and perf_event (interval:s:1)."""
+    """Read bpf_progs.json of a run with one row per BPF program of the trace and with recursion_misses included"""
     progs = pd.read_json(Path(run_dir) / "bpf_progs.json")
     progs = progs[progs["type"].isin(["tracing", "perf_event"])].copy()
     for counter in ["recursion_misses", "run_cnt", "run_time_ns"]:
