@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Tracing overhead: the mock application at 750M with a 100 MB zswap budget, ROUNDS rounds without and with the trace,
-# alternated: bash experiments/overhead.sh [ROUNDS]
-# 50 rounds (the default) in the laptop VM; 5 on zswap_s.
+# Tracing overhead: the mock application at 750M with a 100 MB zswap budget, 50 rounds without and with the trace,
 set -e
 cd "$(dirname "$0")"
 for round in $(seq 1 "${1:-50}"); do
