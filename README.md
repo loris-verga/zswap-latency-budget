@@ -1,50 +1,46 @@
 # Zswap Latency Characterization and Budget Allocation
 
-Experiments run in an Ubuntu 24.04 VM (QEMU) on a Linux v7.1 kernel built inside the VM.
+The experiments run on Linux v7.1, either directly on a bare metal or in an Ubuntu 24.04 VM. 
+
+## Bare metal (Ubuntu 24.04)
+
+```bash
+bash setup/baremetal/install.sh     # builds Linux v7.1 next to the current kernel, adds a swapfile
+sudo reboot                         # boots v7.1
+bash setup/check-config.sh          # expected output: as in the VM's step 5, with /swapfile as the swap device
+```
+
+Then install the workloads ([experiments/workloads/README.md](experiments/workloads/README.md)) and run the
+experiments from `experiments/` on the machine, as in step 3 of the VM's **Run experiments**. `zswap_s` also boots
+with `mem=5G` ([experiments/workloads/calibration.md](experiments/workloads/calibration.md)).
+
+## In a QEMU VM (Linux x86)
 
 - **VM login: user `advos`, password `advos`**
 - SSH into the VM: `ssh -p 2222 advos@localhost`
-- In the commands below, `<arch>` is `x86` (for Linux x86/Windows) or `arm64` (for macOS Apple Silicon)
 
-## Setup (done once)
+### Setup (done once)
 
-### 1. Install the tools
-
-**Linux x86**
+#### 1. Install the tools
 
 ```bash
 sudo apt install qemu-system-x86 qemu-utils xorriso
 sudo usermod -aG kvm $USER          # then log out and in again
 ```
 
-**Windows x86 (ONLY using WSL2 on Windows 11)**: everything runs in the WSL Ubuntu terminal, with the Linux x86 scripts. `nestedVirtualization=true` needs to be set in the `.wslconfig` file. Clone the repository inside WSL in the root `~/`, not under `/mnt/c`.
+#### 2. Download the Ubuntu image
 
 ```bash
-sudo apt install qemu-system-x86 qemu-utils xorriso
-sudo usermod -aG kvm $USER         # then `wsl --shutdown` in PowerShell and restart a Ubuntu terminal
+./setup/x86/download-image.sh
 ```
 
-`ls -l /dev/kvm` must list the file, otherwise nested virtualization is off in WSL.
-
-**macOS Apple Silicon**
+#### 3. Boot the VM (1st terminal window)
 
 ```bash
-brew install qemu xorriso
+./setup/x86/run-vm.sh         # this terminal is the VM console: leave it open
 ```
 
-### 2. Download the Ubuntu image
-
-```bash
-./setup/<arch>/download-image.sh
-```
-
-### 3. Boot the VM (1st terminal window)
-
-```bash
-./setup/<arch>/run-vm.sh         # this terminal is the VM console: leave it open
-```
-
-### 4. Build the kernel (2nd terminal window)
+#### 4. Build the kernel (2nd terminal window)
 
 ```bash
 ./setup/build-kernel.sh         # builds Linux v7.1 (30min - 1h)
@@ -52,7 +48,7 @@ brew install qemu xorriso
 ```
 
 
-### 5. Check the VM
+#### 5. Check the VM
 
 Once the VM has rebooted in terminal 1, check the config **IN TERMINAL 2**:
 
@@ -66,6 +62,8 @@ Expected output:
 kernel:     7.1.0
 zswap:      Y
 compressor: lz4
+shrinker:   N
+mglru:      not built
 btf:        /sys/kernel/btf/vmlinux
 NAME     TYPE      SIZE USED PRIO
 /dev/vdb partition   8G   0B   -2
@@ -75,23 +73,23 @@ NAME     TYPE      SIZE USED PRIO
 
 If there is no error, then try to reboot manually the VM by running `ssh -p 2222 advos@localhost sudo reboot`.
 
-## Run experiments (done each time)
+### Run experiments (done each time)
 
-### 1. Start the VM (terminal 1)
+#### 1. Start the VM (terminal 1)
 
 ```bash
-./setup/<arch>/run-vm.sh
+./setup/x86/run-vm.sh
 ```
 
-The VM has 4 CPUs and 4 GB of RAM by default; on a bigger machine: `VM_CPUS=12 VM_MEM=24G ./setup/<arch>/run-vm.sh`.
+The VM has 4 CPUs and 4 GB of RAM by default; on a bigger machine: `VM_CPUS=12 VM_MEM=24G ./setup/x86/run-vm.sh`.
 
-### 2. Copy the code into the VM (terminal 2, again after each change)
+#### 2. Copy the code into the VM (terminal 2, again after each change)
 
 ```bash
 scp -P 2222 -r experiments advos@localhost:         # copy the experiments/ folder into the VM using SSH
 ```
 
-### 3. Run an experiment in the VM 
+#### 3. Run an experiment in the VM 
 **TODO: will change after the addition of the 3 applications**
 
 ```bash
@@ -112,29 +110,14 @@ cd experiments
 sudo python3 mock_controller.py /sys/fs/cgroup/test
 ```
 
-### 4. Optional: copy the results back on your machine
+#### 4. Optional: copy the results back on your machine
 
 ```bash
 scp -P 2222 -r advos@localhost:results/test results/         # in another terminal window
 ```
 
-### 5. Stop the VM
+#### 5. Stop the VM
 
 ```bash
 ssh -p 2222 advos@localhost sudo poweroff         # in another terminal window
 ```
-
-## Cluster (Ubuntu 24.04, without QEMU)
-
-On a machine with root access, the experiments run directly on it, without the VM:
-
-```bash
-bash setup/baremetal/install.sh     # builds and installs Linux v7.1 next to the current kernel, adds a swapfile
-sudo reboot                         # boots v7.1 once; if it fails, the next boot is on the current kernel
-bash setup/check-config.sh          # same expected output, with /swapfile as the swap device
-sudo grub-set-default "..."         # command printed by install.sh: makes v7.1 the default kernel
-```
-
-Then run the experiments as in step 3 above, from `experiments/` on the machine. The results go to `results/` in the repository.
-
-**Warning:** if v7.1 panics at boot, the machine restarts by itself on the current kernel (`panic=10`). If it freezes without a panic, the machine needs a reset from the iccluster portal (or an admin) to come back on the current kernel.
