@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,29 @@ def add_cgroup_names(df, path):
     return df.merge(cgroups, on="cgroup_id", how="left")
 
 
+def workload_performance(log_path):
+    """The performance of one application, read from its log (<name>.log), as a dict:
+      memcached  ops_per_s, avg_ms, p50_ms, p99_ms, p999_ms of the run phase (memtier's last "Totals" line)
+      GAP        trial_s, the mean time of one trial ("Average Time")
+      DuckDB     queries_s, the time of the queries ("queries:" line)
+    Empty for the microbenchmarks: their duration in run.csv is their performance."""
+    if not Path(log_path).exists():
+        return {}
+    text = Path(log_path).read_text(errors="replace").replace("\r", "\n")  # memtier redraws its progress line with \r
+    totals = re.findall(r"^Totals\s+(.+)$", text, re.MULTILINE)
+    if totals:
+        # Columns: Ops/sec Hits/sec Misses/sec Avg.Latency p50 p99 p99.9 KB/sec (latencies in ms)
+        ops, _, _, avg, p50, p99, p999, _ = (float(x) for x in totals[-1].split())
+        return {"ops_per_s": ops, "avg_ms": avg, "p50_ms": p50, "p99_ms": p99, "p999_ms": p999}
+    gap = re.search(r"^Average Time:\s+([\d.]+)", text, re.MULTILINE)
+    if gap:
+        return {"trial_s": float(gap.group(1))}
+    duck = re.search(r"^queries: ([\d.]+) s", text, re.MULTILINE)
+    if duck:
+        return {"queries_s": float(duck.group(1))}
+    return {}
+
+
 # Columns of metrics.csv that only grow (counters)
 COUNTERS = ["zswpin", "zswpout", "zswpwb", "pswpin", "pswpout", "psi_some_us", "psi_full_us"]
 
@@ -35,7 +59,8 @@ def load_run(run_dir):
 
     Return an object with:
       .apps     one row per application (run.csv): name, memory_max, zswap_max, traced, max_pool_percent,
-                start, end, exit_code, oom_kills, and duration (s) of its workload
+                start, end, exit_code, oom_kills, memory_peak, duration (s) of its workload,
+                and its own performance read from its log 
       .start    when the first workload started (CLOCK_MONOTONIC, s)
       .seconds  one row per second and per watched cgroup: the kernel metrics (metrics.csv) and the eBPF
                 measurements (trace.json) of the same second, side by side.
@@ -47,6 +72,9 @@ def load_run(run_dir):
     # 1. Information of run for each cgroup 
     apps = pd.read_csv(run_dir / "run.csv")
     apps["duration"] = apps["end"] - apps["start"]
+    # The application's own performance, from its log 
+    perf = pd.DataFrame([workload_performance(run_dir / f"{name}.log") for name in apps["name"]], index=apps.index)
+    apps = apps.join(perf)
     start = apps["start"].min()
     if not (run_dir / "trace.json").exists():  # --no-trace: only the durations
         return SimpleNamespace(apps=apps, start=start)

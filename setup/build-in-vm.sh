@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the VM (copied there by build-kernel.sh), x86 or arm64: defconfig picks the VM's architecture
+# Runs inside the VM 
 set -e
 
 # Wait for the first boot setup (cloud-init) to finish, it also uses apt

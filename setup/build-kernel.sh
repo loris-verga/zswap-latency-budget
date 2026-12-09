@@ -1,4 +1,4 @@
-# To be run from the host (x86 or Mac), while the VM runs (setup/<arch>/run-vm.sh)
+# To be run from the host
 # Compiles the kernel inside the VM, installs it there and reboots the VM on it
 
 # Make the script stop at the first error
