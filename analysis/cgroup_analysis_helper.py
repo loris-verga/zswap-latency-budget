@@ -59,8 +59,8 @@ def load_run(run_dir):
 
     Return an object with:
       .apps     one row per application (run.csv): name, memory_max, zswap_max, traced, max_pool_percent,
-                start, end, exit_code, oom_kills, memory_peak (runs since 2026-12-09), duration (s) of its workload,
-                and its own performance read from its log (workload_performance)
+                start, end, exit_code, oom_kills, memory_peak, duration (s) of its workload,
+                and its own performance read from its log 
       .start    when the first workload started (CLOCK_MONOTONIC, s)
       .seconds  one row per second and per watched cgroup: the kernel metrics (metrics.csv) and the eBPF
                 measurements (trace.json) of the same second, side by side.
@@ -72,7 +72,7 @@ def load_run(run_dir):
     # 1. Information of run for each cgroup 
     apps = pd.read_csv(run_dir / "run.csv")
     apps["duration"] = apps["end"] - apps["start"]
-    # The application's own performance, from its log (see workload_performance; no column for a microbenchmark)
+    # The application's own performance, from its log 
     perf = pd.DataFrame([workload_performance(run_dir / f"{name}.log") for name in apps["name"]], index=apps.index)
     apps = apps.join(perf)
     start = apps["start"].min()
