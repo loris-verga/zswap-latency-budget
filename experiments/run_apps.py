@@ -8,6 +8,7 @@ Usage:
   results folder   path of the folder where to store result files (relative to the results folder next to experiments/, ~/results in the VM; ex overhead/attempt1)
   --no-trace       run without the eBPF trace, to measure the tracing overhead
   --pool-percent   zswap's pool limit (% of RAM) for the whole VM 
+  --timeout        stop a workload (and every process it started) still running after this many seconds
   --app            one application: the name of its cgroup, the command that runs it (an executable, relative to the current
                    folder, with its arguments in the same quoted string, ex: workloads/mock_application.py or
                    "$HOME/workloads/gapbs/pr -f $HOME/workloads/kron24.sg -n 10"),
@@ -22,7 +23,8 @@ Writes to ~/results/<results folder>/:
                   to check that no event was dropped and to measure the time spent inside the probes. (Used for validation and tracing)
   cgroups.csv     cgroup id -> name, to name the ids of the trace
   run.csv         one row per application: its limits, whether it was traced, the zswap pool limit, the start and end of its
-                  workload, its exit code, and how many of its processes an OOM killer killed
+                  workload, its exit code, how many of its processes an OOM killer killed, the highest memory it used
+                  (memory.peak, bytes), and whether --timeout stopped it
   <name>.log      what each workload printed
 """
 import argparse
@@ -31,6 +33,7 @@ import glob
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -44,7 +47,8 @@ EXPERIMENTS = Path(__file__).resolve().parent
 CGROUPS = Path("/sys/fs/cgroup")
 POOL_PERCENT = Path("/sys/module/zswap/parameters/max_pool_percent")
 METRIC_FIELDS = ["t", "cgroup_id", "memory_current", "swap_current", *STAT_FIELDS, "psi_some_us", "psi_full_us"]
-RUN_FIELDS = ["name", "memory_max", "zswap_max", "traced", "max_pool_percent", "start", "end", "exit_code", "oom_kills"]
+RUN_FIELDS = ["name", "memory_max", "zswap_max", "traced", "max_pool_percent", "start", "end", "exit_code", "oom_kills",
+              "memory_peak", "timed_out"]
 
 
 def parse_args():
@@ -53,15 +57,18 @@ def parse_args():
     parser.add_argument("folder", help="results folder, under ~/results/")
     parser.add_argument("--no-trace", action="store_true", help="run without the eBPF trace")
     parser.add_argument("--pool-percent", type=int, help="zswap's pool limit (%% of RAM) for this run only")
+    parser.add_argument("--timeout", type=float, help="stop a workload still running after this many seconds")
     parser.add_argument("--app", nargs=4, action="append", required=True,
                         metavar=("NAME", "WORKLOAD", "MEMORY_MAX", "ZSWAP_MAX"))
     args = parser.parse_args()
 
     apps = []
     for name, workload, memory_max, zswap_max in args.app:
-        # The command and its arguments, as a shell would split them; the executable is resolved from the current folder
+        # The command and its arguments, as a shell would split them; the executable is made absolute from the current
+        # folder, without following symbolic links (a virtual environment's python is a link to the system's python,
+        # which does not have the environment's packages)
         command = shlex.split(workload)
-        command[0] = str(Path(command[0]).resolve())
+        command[0] = os.path.abspath(command[0])
         if not os.access(command[0], os.X_OK):
             parser.error(f"{command[0]} is not executable")
         if name in [app["name"] for app in apps]:
@@ -132,9 +139,11 @@ def wait_first_tick(bpftrace, first_tick):
             sys.exit("no tick from bpftrace after 60 s")
 
 
-def run_workloads(apps, out):
-    """Start all the workloads at once, each in its own cgroup, and wait until they have all ended.
-    Return {name: (start, end, exit code)}, with start and end on the same clock as the trace (CLOCK_MONOTONIC)."""
+def run_workloads(apps, out, timeout=None):
+    """Start all the workloads at once, each in its own cgroup, and wait until they have all ended, or stop a workload
+    still running after timeout seconds (and every process it started).
+    Return {name: (start, end, exit code, timed out)}, with start and end on the same clock as the trace
+    (CLOCK_MONOTONIC)."""
     results = {}
 
     def run(app):
@@ -145,9 +154,22 @@ def run_workloads(apps, out):
             # so the workload and everything it starts are in the cgroup
             workload = subprocess.Popen(["sh", "-c", 'echo 0 > "$1/cgroup.procs" && shift && exec "$@"',
                                          "sh", app["cgroup"], *app["command"]],
-                                        stdout=log, stderr=subprocess.STDOUT)
-            status = workload.wait()
-            results[app["name"]] = (start, time.monotonic(), status) # The thread which launched the app waits for the app to terminate to note the end timestamp
+                                        stdout=log, stderr=subprocess.STDOUT,
+                                        start_new_session=True)  # its own process group, to stop it whole
+            timed_out = False
+            try:
+                status = workload.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # SIGTERM to the workload's process group: the workload and every process it started
+                # (memcached.sh: memcached and the memtier client)
+                timed_out = True
+                try:
+                    os.killpg(workload.pid, signal.SIGTERM)
+                except ProcessLookupError:  # it ended just now
+                    pass
+                status = workload.wait()
+            # The thread which launched the app waits for the app to terminate to note the end timestamp
+            results[app["name"]] = (start, time.monotonic(), status, timed_out)
 
     threads = [threading.Thread(target=run, args=(app,)) for app in apps]
     for thread in threads:
@@ -181,6 +203,12 @@ def oom_kills(cgroup):
     """memory.events oom_kill: processes of the cgroup killed by any OOM killer (the cgroup's or the whole VM's)."""
     with open(cgroup / "memory.events") as file:
         return int(dict(line.split() for line in file)["oom_kill"])
+
+
+def memory_peak(cgroup):
+    """memory.peak: the highest memory.current of the cgroup since it was created (bytes). It counts the same memory as
+    memory.current, the compressed pages in zswap included."""
+    return int((cgroup / "memory.peak").read_text())
 
 
 def main():
@@ -219,7 +247,7 @@ def main():
             wait_first_tick(bpftrace, first_tick)
 
         # 4. Run the workloads; then, while the cgroups exist and bpftrace still runs, save what needs them
-        times = run_workloads(apps, out)
+        times = run_workloads(apps, out, args.timeout)
         save_cgroup_names(out / "cgroups.csv")
         if bpftrace is not None:
             # The kernel's counters about the probes themselves
@@ -230,15 +258,18 @@ def main():
             writer = csv.DictWriter(file, fieldnames=RUN_FIELDS)
             writer.writeheader()
             for app in apps:
-                start, end, status = times[app["name"]]
+                start, end, status, timed_out = times[app["name"]]
                 kills = oom_kills(app["cgroup"])
                 writer.writerow({"name": app["name"], "memory_max": app["memory_max"], "zswap_max": app["zswap_max"],
                                  "traced": not args.no_trace, "max_pool_percent": args.pool_percent or initial_zswap_pool_size,
-                                 "start": start, "end": end, "exit_code": status, "oom_kills": kills})
+                                 "start": start, "end": end, "exit_code": status, "oom_kills": kills,
+                                 "memory_peak": memory_peak(app["cgroup"]), "timed_out": timed_out})
                 print(f"{app['name']} ({app['memory_max']}, zswap {app['zswap_max']}{', no trace' if args.no_trace else ''}) took "
                       f"{end - start:.2f} s, exit code {status}, OOM kills {kills}")
                 if kills:
                     print(f"warning: the OOM killer killed {kills} process(es) of {app['name']}", file=sys.stderr)
+                if timed_out:
+                    print(f"warning: {app['name']} was stopped after {args.timeout:g} s (--timeout)", file=sys.stderr)
     finally:
         # Stop the recording: bpftrace prints its maps one last time, and the recorder thread writes them
         if bpftrace is not None:
