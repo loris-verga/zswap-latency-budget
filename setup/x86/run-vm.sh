@@ -12,8 +12,8 @@ cd "$(dirname "$0")/../.."
 qemu_args=(
     -machine q35,accel=kvm
     -cpu host                       # give the VM the same CPU features as host
-    -smp 4                          # 4 CPU cores
-    -m 4G                           # 4 GB of RAM
+    -smp "${VM_CPUS:-4}"             # CPU cores (default 4; ex: VM_CPUS=12 ./setup/x86/run-vm.sh)
+    -m "${VM_MEM:-4G}"               # RAM (default 4G; ex: VM_MEM=24G)
     -drive file=vm/disk.qcow2,if=virtio                       # vda: the Ubuntu system disk
     -drive file=vm/swap.img,if=virtio,format=raw              # vdb: the swap disk
     -drive file=vm/seed.iso,if=virtio,format=raw,readonly=on  # vdc: the cloud-init setup CD

@@ -2,9 +2,9 @@
 Results land in ~/results/sweep/<mode>_<level>_<app>_r<rep>/ (mode: solo|together, app: name or 'all')."""
 import subprocess
 
-APPS = {"mock": "mock_application.py",
-        "incompressible": "incompressible_application.py",
-        "streaming": "streaming_application.py"}
+APPS = {"mock": "workloads/mock_application.py",
+        "incompressible": "workloads/incompressible_application.py",
+        "streaming": "workloads/streaming_application.py"}
 LEVELS = {"mild": "900M", "tight": "800M"}   # memory.max of each app: the two pressure levels
 ZSWAP = "300M"                               # fixed memory.zswap.max of each app
 REPEATS = 2

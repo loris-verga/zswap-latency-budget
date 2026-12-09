@@ -10,8 +10,8 @@ cd "$(dirname "$0")/../.."
 qemu_args=(
     -machine virt,accel=hvf
     -cpu host
-    -smp 4
-    -m 4G
+    -smp "${VM_CPUS:-4}"
+    -m "${VM_MEM:-4G}"
     -drive if=pflash,format=raw,readonly=on,file="$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd"
                                     # UEFI firmware, which starts GRUB from the disk
     -drive file=vm/disk.qcow2,if=virtio

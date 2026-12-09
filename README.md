@@ -83,6 +83,8 @@ If there is no error, then try to reboot manually the VM by running `ssh -p 2222
 ./setup/<arch>/run-vm.sh
 ```
 
+The VM has 4 CPUs and 4 GB of RAM by default; on a bigger machine: `VM_CPUS=12 VM_MEM=24G ./setup/<arch>/run-vm.sh`.
+
 ### 2. Copy the code into the VM (terminal 2, again after each change)
 
 ```bash
@@ -95,11 +97,11 @@ scp -P 2222 -r experiments advos@localhost:         # copy the experiments/ fold
 ```bash
 ssh -p 2222 advos@localhost
 cd experiments
-sudo python3 run_apps.py test --app test mock_application.py 750M max
+sudo python3 run_apps.py test --app test workloads/mock_application.py 750M max
 ```
 
 - `test`: results folder, written to `~/results/test` in the VM.
-- `--app NAME WORKLOAD MEMORY_MAX ZSWAP_MAX`: one application in cgroup `/sys/fs/cgroup/NAME`, with its `memory.max` and `memory.zswap.max`.
+- `--app NAME WORKLOAD MEMORY_MAX ZSWAP_MAX`: one application in cgroup `/sys/fs/cgroup/NAME`, with its `memory.max` and `memory.zswap.max`. WORKLOAD is an executable with its arguments, quoted together if there are any. The workloads are described in [experiments/workloads/README.md](experiments/workloads/README.md).
 - `--no-trace`: run without eBPF (tracing overhead).
 - `--pool-percent P`: zswap pool limit for this run.
 

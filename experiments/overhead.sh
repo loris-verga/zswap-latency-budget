@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 for round in $(seq 1 50); do
     sudo python3 run_apps.py "overhead/untraced-$round" --no-trace \
-        --app mock-application mock_application.py 750M 100M
+        --app mock-application workloads/mock_application.py 750M 100M
     sudo python3 run_apps.py "overhead/traced-$round" \
-        --app mock-application mock_application.py 750M 100M
+        --app mock-application workloads/mock_application.py 750M 100M
 done

@@ -8,7 +8,9 @@ Usage:
   results folder   path of the folder where to store result files (relative to the results folder next to experiments/, ~/results in the VM; ex overhead/attempt1)
   --no-trace       run without the eBPF trace, to measure the tracing overhead
   --pool-percent   zswap's pool limit (% of RAM) for the whole VM 
-  --app            one application: the name of its cgroup, path of script that runs it (relative to current folder, ex: mock_application.py),
+  --app            one application: the name of its cgroup, the command that runs it (an executable, relative to the current
+                   folder, with its arguments in the same quoted string, ex: workloads/mock_application.py or
+                   "$HOME/workloads/gapbs/pr -f $HOME/workloads/kron24.sg -n 10"),
                    its memory limit and its zswap budget,
                    Repeat --app to run several applications together.
 
@@ -27,6 +29,7 @@ import argparse
 import csv
 import glob
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -56,12 +59,14 @@ def parse_args():
 
     apps = []
     for name, workload, memory_max, zswap_max in args.app:
-        workload = Path(workload).resolve()
-        if not os.access(workload, os.X_OK):
-            parser.error(f"{workload} is not an executable script")
+        # The command and its arguments, as a shell would split them; the executable is resolved from the current folder
+        command = shlex.split(workload)
+        command[0] = str(Path(command[0]).resolve())
+        if not os.access(command[0], os.X_OK):
+            parser.error(f"{command[0]} is not executable")
         if name in [app["name"] for app in apps]:
             parser.error(f"two applications are named {name}")
-        apps.append({"name": name, "workload": workload, "memory_max": memory_max, "zswap_max": zswap_max,
+        apps.append({"name": name, "command": command, "memory_max": memory_max, "zswap_max": zswap_max,
                      "cgroup": CGROUPS / name})
     return args, apps
 
@@ -136,9 +141,10 @@ def run_workloads(apps, out):
         with open(out / f"{app['name']}.log", "w") as log:
             start = time.monotonic()
             # The shell moves itself into the cgroup (writing 0 to cgroup.procs moves the writing process),
-            # then becomes the workload, so the workload and everything it starts are in the cgroup
-            workload = subprocess.Popen(["sh", "-c", 'echo 0 > "$1/cgroup.procs" && exec "$2"',
-                                         "sh", app["cgroup"], app["workload"]],
+            # then becomes the workload (shift drops the cgroup from the arguments, leaving the command),
+            # so the workload and everything it starts are in the cgroup
+            workload = subprocess.Popen(["sh", "-c", 'echo 0 > "$1/cgroup.procs" && shift && exec "$@"',
+                                         "sh", app["cgroup"], *app["command"]],
                                         stdout=log, stderr=subprocess.STDOUT)
             status = workload.wait()
             results[app["name"]] = (start, time.monotonic(), status) # The thread which launched the app waits for the app to terminate to note the end timestamp
