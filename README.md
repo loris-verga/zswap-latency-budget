@@ -123,3 +123,18 @@ scp -P 2222 -r advos@localhost:results/test results/         # in another termin
 ```bash
 ssh -p 2222 advos@localhost sudo poweroff         # in another terminal window
 ```
+
+## Cluster (Ubuntu 24.04, without QEMU)
+
+On a machine with root access, the experiments run directly on it, without the VM:
+
+```bash
+bash setup/baremetal/install.sh     # builds and installs Linux v7.1 next to the current kernel, adds a swapfile
+sudo reboot                         # boots v7.1 once; if it fails, the next boot is on the current kernel
+bash setup/check-config.sh          # same expected output, with /swapfile as the swap device
+sudo grub-set-default "..."         # command printed by install.sh: makes v7.1 the default kernel
+```
+
+Then run the experiments as in step 3 above, from `experiments/` on the machine. The results go to `results/` in the repository.
+
+**Warning:** if v7.1 panics at boot, the machine restarts by itself on the current kernel (`panic=10`). If it freezes without a panic, the machine needs a reset from the iccluster portal (or an admin) to come back on the current kernel.
