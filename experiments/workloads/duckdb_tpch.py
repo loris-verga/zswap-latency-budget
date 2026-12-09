@@ -4,22 +4,21 @@
   2. queries:    the 22 TPC-H queries, DUCK_ROUNDS times, with DUCK_THREADS threads
 The queries are a fixed amount of work: their time, printed on the last line ("queries: ... s"), measures the
 slowdown. The generation is excluded.
-
-Settings (environment variables): DUCK_SF (default 1), DUCK_THREADS (default 4), DUCK_ROUNDS (default 60).
 """
 import os
 import time
 
 import duckdb
 
-SF = float(os.environ.get("DUCK_SF", "1"))
-THREADS = int(os.environ.get("DUCK_THREADS", "4"))
-ROUNDS = int(os.environ.get("DUCK_ROUNDS", "60"))
+SF = float(os.environ.get("DUCK_SF", "1"))  # TPC-H scale factor: size of the tables (1: about 1.6 GB in memory)
+THREADS = int(os.environ.get("DUCK_THREADS", "4"))  # threads DuckDB runs the queries with
+ROUNDS = int(os.environ.get("DUCK_ROUNDS", "60"))  # how many times the 22 queries run
 
 con = duckdb.connect()  # in memory
 con.execute(f"SET threads = {THREADS}")
-# DuckDB's own memory limit (by default 80 % of the memory it sees, possibly the cgroup's limit) is set out of reach,
-# so that DuckDB never writes data to disk by itself: only the kernel (reclaim, zswap) decides what leaves the RAM
+# By default DuckDB limits itself to 80 % of the memory it detects, which in a cgroup is the cgroup's memory.max, and
+# writes data to temporary files on disk beyond that. The limit is set out of reach, so that only the kernel (reclaim,
+# zswap) decides what leaves the RAM
 con.execute("SET memory_limit = '1TB'")
 con.execute("LOAD tpch")  # installed beforehand (README), so that no run downloads it
 print(f"duckdb {duckdb.__version__}: sf={SF:g} threads={THREADS} rounds={ROUNDS}", flush=True)
