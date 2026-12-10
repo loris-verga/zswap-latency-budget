@@ -8,6 +8,7 @@ Each workload runs in its own cgroup through `run_apps.py`, from `experiments/`:
 | `mock_application.py` | 1 GB, pages compress ~4:1, random writes | `workloads/mock_application.py` |
 | `incompressible_application.py` | 1 GB of random bytes, random writes | `workloads/incompressible_application.py` |
 | `streaming_application.py` | 1 GB, pages compress ~4:1, sequential sweeps | `workloads/streaming_application.py` |
+| `skewed_application.py` | 1 GB, pages compress ~4:1, almost all writes to a hot 20 % | `workloads/skewed_application.py` |
 | [GAP benchmark suite](https://github.com/sbeamer/gapbs) | graph kernels (PageRank, BC, BFS, ...), OpenMP | `"$HOME/workloads/gapbs/pr -f $HOME/workloads/kron23.sg -n 20"` (read `kron23.sg` once outside the cgroup first, e.g. `cat ~/workloads/kron23.sg > /dev/null`, so that its page cache is not charged to GAP) |
 | [memcached](https://memcached.org) + [memtier_benchmark](https://github.com/RedisLabs/memtier_benchmark) | key-value cache under a client load | `workloads/memcached.sh` (settings at the top of the script) |
 | [DuckDB](https://duckdb.org) TPC-H | in-memory analytical database: the 22 TPC-H queries | `"$HOME/workloads/duckdb-venv/bin/python workloads/duckdb_tpch.py"` (settings at the top of the script) |

@@ -42,6 +42,7 @@ def load_run(run_dir):
       .start    when the first workload started (CLOCK_MONOTONIC, s)
       .seconds  one row per second and per watched cgroup: the kernel metrics (metrics.csv) and the eBPF
                 measurements (trace.json) of the same second, side by side.
+      .controller  the controller's decisions (controller.csv), None for a run without the controller
       .stats    eBPF stats per second, cgroup, operation and sync, for every cgroup
       .hist     eBPF histograms per second, cgroup, operation, sync and bucket
     """
@@ -54,8 +55,12 @@ def load_run(run_dir):
     perf = pd.DataFrame([workload_performance(run_dir / f"{name}.log") for name in apps["name"]], index=apps.index)
     apps = apps.join(perf)
     start = apps["start"].min()
-    if not (run_dir / "trace.json").exists():  # --no-trace: only the durations
-        return SimpleNamespace(apps=apps, start=start)
+    controller = None
+    if (run_dir / "controller.csv").exists():
+        controller = pd.read_csv(run_dir / "controller.csv")
+        controller["t_rel"] = controller["t"] - start  # same clock as the trace
+    if not (run_dir / "trace.json").exists():  # --no-trace: no kernel metrics, no eBPF measurements
+        return SimpleNamespace(apps=apps, start=start, controller=controller)
     cgroups = run_dir / "cgroups.csv"
 
 
@@ -89,7 +94,8 @@ def load_run(run_dir):
         df["t_rel"] = df["t"] - start
         return df
 
-    return SimpleNamespace(apps=apps, start=start, seconds=finish(seconds), stats=finish(stats), hist=finish(hist))
+    return SimpleNamespace(apps=apps, start=start, controller=controller, seconds=finish(seconds),
+                           stats=finish(stats), hist=finish(hist))
 
 
 

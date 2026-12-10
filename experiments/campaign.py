@@ -8,13 +8,18 @@ the other; --dry-run prints the runs.
     python3 campaign.py sensitivity  each app alone at 4 threads and its middle limit, with zswap budgets of 10 and 60 %
     python3 campaign.py together     the three apps at once, each at its light limit, at its strong limit, or without a
                                      limit, all at 1 thread or all at 4
+    python3 campaign.py controlled   no memory.max: controller.py sets memory.high. Each app alone at each of its thread
+                                     counts, and the three together at 1 or 4 threads
+A variant of the controller goes to its own folder, so that it is not skipped as already done:
+    python3 campaign.py controlled --name backoff --controller-options="--backoff 0.25"
 Limits are in % of the app's peak memory, the highest memory_peak of its reference runs. The zone of an app is 5
 limits where it goes from about 1.2x to 5x slower than its references; its light, middle and strong limits are the
 2nd, 3rd and 4th. Its curve adds the limits above its zone, where it runs at about full speed (99 %, then every 5 %), and limits below
 it, where it collapses.
 Its zswap budget is 30 % of its limit, except in sensitivity. Each configuration runs 3 times (rounds).
 A run still going after 10x the duration of its reference is stopped (run.csv: timed_out).
-Results in results/campaign/<phase>/<run>/; a run already done (its run.csv exists) is skipped.
+Results in results/campaign/<phase>/<run>/ (controlled: results/campaign/controlled[-<name>]/<run>/); a run already
+done (its run.csv exists) is skipped.
 """
 import argparse
 import csv
@@ -111,8 +116,9 @@ def limits(app, limit, budget):
     return str(memory_max), str(memory_max * budget // 100)
 
 
-def runs(phase):
-    """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)]."""
+def runs(phase, name=None):
+    """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)].
+    name: the controller variant (phase controlled only)."""
     zones = {app: APPS[app]["zone"] for app in APPS}
     plan = []
     for r in range(1, ROUNDS + 1):
@@ -147,12 +153,22 @@ def runs(phase):
                     plan.append((f"together/t{t}-{name}-r{r}",
                                  [(app, t, *limits(app, None if k is None else zones[app][k], BUDGET)) for app in APPS],
                                  CUT * max(reference_duration(app, t) for app in APPS)))
+        elif phase == "controlled":
+            top = f"controlled-{name}" if name else "controlled"
+            for app in APPS:
+                for t in APPS[app]["threads"]:
+                    plan.append((f"{top}/{app}-t{t}-b{BUDGET}-r{r}", [(app, t, *limits(app, None, BUDGET))],
+                                 CUT * reference_duration(app, t)))
+            for t in (1, 4):
+                plan.append((f"{top}/t{t}-r{r}", [(app, t, *limits(app, None, BUDGET)) for app in APPS],
+                             CUT * max(reference_duration(app, t) for app in APPS)))
     return plan
 
 
-def run(folder, apps, timeout):
+def run(folder, apps, timeout, controller=None):
     """One run of run_apps.py, as root, with all the given applications at once; each one's thread count is passed
-    in its own environment variable."""
+    in its own environment variable.
+    controller: options of controller.py to run it during the run, None to run without it."""
     if any(app == "gap" for app, *_ in apps):
         # Read the graph outside GAP's cgroup, so that its file cache is not charged to GAP
         subprocess.run(["cat", str(GRAPH)], stdout=subprocess.DEVNULL, check=True)
@@ -160,6 +176,9 @@ def run(folder, apps, timeout):
                sys.executable, "run_apps.py", f"{RESULTS.name}/{folder}"]
     if timeout:
         command += ["--timeout", f"{timeout:.0f}"]
+    if controller is not None:
+        # The applications of a run all have the same thread count, which the controller needs for its estimate
+        command.append(f"--controller=--threads {apps[0][1]} {controller}")
     for app, t, memory_max, zswap_max in apps:
         command += ["--app", app, APPS[app]["command"], memory_max, zswap_max]
     subprocess.run(command, cwd=EXPERIMENTS, check=True)
@@ -171,11 +190,18 @@ def mb(value):
 
 def main():
     parser = argparse.ArgumentParser(description="Run one phase of the campaign.")
-    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together"])
+    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together", "controlled"])
+    parser.add_argument("--controller-options", default="", help="options of controller.py (phase controlled)")
+    parser.add_argument("--name", help="name of the controller variant, added to the results folder")
     parser.add_argument("--dry-run", action="store_true", help="print the runs without starting them")
     args = parser.parse_args()
 
-    plan = runs(args.phase)
+    controlled = args.phase == "controlled"
+    if (args.controller_options or args.name) and not controlled:
+        parser.error("--controller-options and --name are for the controlled phase")
+    if args.controller_options and not args.name:
+        parser.error("give --name with --controller-options, to keep these results apart")
+    plan = runs(args.phase, args.name)
     todo = [p for p in plan if not (RESULTS / p[0] / "run.csv").exists()]
     print(f"{args.phase}: {len(plan)} runs, {len(plan) - len(todo)} already done", flush=True)
     for i, (folder, apps, timeout) in enumerate(todo, 1):
@@ -183,7 +209,7 @@ def main():
                                                           for app, t, m, z in apps)
               + (f", stopped after {timeout:.0f} s" if timeout else ""), flush=True)
         if not args.dry_run:
-            run(folder, apps, timeout)
+            run(folder, apps, timeout, args.controller_options if controlled else None)
 
 
 if __name__ == "__main__":
