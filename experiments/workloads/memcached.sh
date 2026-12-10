@@ -5,7 +5,7 @@
 #            hot, the keys at both ends go cold
 set -e
 THREADS=${MC_THREADS:-4}            # memcached worker threads
-REQUESTS=${MC_REQUESTS:-20000000}   # requests of the run phase, in total
+REQUESTS=${MC_REQUESTS:-5000000}    # requests of the run phase, in total
 KEYS=1000000                        # 1 KB values: about 1.2 GB
 PORT=11211
 

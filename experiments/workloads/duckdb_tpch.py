@@ -12,7 +12,7 @@ import duckdb
 
 SF = float(os.environ.get("DUCK_SF", "1"))  # TPC-H scale factor: size of the tables (1: about 1.6 GB in memory)
 THREADS = int(os.environ.get("DUCK_THREADS", "4"))  # threads DuckDB runs the queries with
-ROUNDS = int(os.environ.get("DUCK_ROUNDS", "60"))  # how many times the 22 queries run
+ROUNDS = int(os.environ.get("DUCK_ROUNDS", "15"))  # how many times the 22 queries run
 
 con = duckdb.connect()  # in memory
 con.execute(f"SET threads = {THREADS}")

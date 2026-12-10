@@ -8,9 +8,10 @@ The experiments run on Linux v7.1, either directly on a bare metal or in an Ubun
 bash setup/baremetal/install.sh     # builds Linux v7.1 next to the current kernel, adds a swapfile
 sudo reboot                         # boots v7.1
 bash setup/check-config.sh          # expected output: as in the VM's step 5, with /swapfile as the swap device
+bash experiments/workloads/install_workloads.sh   # installs the workloads in ~/workloads
 ```
 
-Then install the workloads ([experiments/workloads/README.md](experiments/workloads/README.md)) and run the
+The workloads are described in [experiments/workloads/README.md](experiments/workloads/README.md). Then run the
 experiments from `experiments/` on the machine, as in step 3 of the VM's **Run experiments**. `zswap_s` also boots
 with `mem=5G` ([experiments/workloads/calibration.md](experiments/workloads/calibration.md)).
 
@@ -64,6 +65,8 @@ zswap:      Y
 compressor: lz4
 shrinker:   N
 mglru:      not built
+page-cluster: 3
+swap disk rotational: 0
 btf:        /sys/kernel/btf/vmlinux
 NAME     TYPE      SIZE USED PRIO
 /dev/vdb partition   8G   0B   -2

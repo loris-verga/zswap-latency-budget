@@ -1,6 +1,9 @@
-"""Read the zswap measurements: the eBPF trace (parse_trace) and the kernel's cgroup files (read_cgroup)."""
+"""Read the measurements: the eBPF trace (parse_trace), the kernel's cgroup files (read_cgroup), and the
+applications' own performance in their logs (workload_performance)."""
 import json
 import os
+import re
+from pathlib import Path
 
 
 def parse_trace(lines):
@@ -102,3 +105,26 @@ def read_cgroup(path):
             row[f"psi_{kind}_us"] = int(values[-1].removeprefix("total="))
 
     return row
+
+
+def workload_performance(log_path):
+    """The performance of one application, read from its log (<name>.log), as a dict:
+      memcached  ops_per_s, avg_ms, p50_ms, p99_ms, p999_ms of the run phase (memtier's last "Totals" line)
+      GAP        trial_s, the mean time of one trial ("Average Time")
+      DuckDB     queries_s, the time of the queries ("queries:" line)
+    Empty for the microbenchmarks: their duration in run.csv is their performance."""
+    if not Path(log_path).exists():
+        return {}
+    text = Path(log_path).read_text(errors="replace").replace("\r", "\n")  # memtier redraws its progress line with \r
+    totals = re.findall(r"^Totals\s+(.+)$", text, re.MULTILINE)
+    if totals:
+        # Columns: Ops/sec Hits/sec Misses/sec Avg.Latency p50 p99 p99.9 KB/sec (latencies in ms)
+        ops, _, _, avg, p50, p99, p999, _ = (float(x) for x in totals[-1].split())
+        return {"ops_per_s": ops, "avg_ms": avg, "p50_ms": p50, "p99_ms": p99, "p999_ms": p999}
+    gap = re.search(r"^Average Time:\s+([\d.]+)", text, re.MULTILINE)
+    if gap:
+        return {"trial_s": float(gap.group(1))}
+    duck = re.search(r"^queries: ([\d.]+) s", text, re.MULTILINE)
+    if duck:
+        return {"queries_s": float(duck.group(1))}
+    return {}
