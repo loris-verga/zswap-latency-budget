@@ -1,0 +1,81 @@
+{"type": "attached_probes", "data": {"probes": 10}}
+{"type": "printf", "data": "59877955955555\n"}
+{"type": "printf", "data": "59878955917672\n"}
+{"type": "printf", "data": "59879955866246\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 36}, {"min": 2048, "max": 4095, "count": 17975}, {"min": 4096, "max": 8191, "count": 549}, {"min": 8192, "max": 16383, "count": 402}, {"min": 16384, "max": 32767, "count": 28}, {"min": 32768, "max": 65535, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 317}, {"min": 1024, "max": 2047, "count": 878}, {"min": 2048, "max": 4095, "count": 728}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 6}, {"min": 16384, "max": 32767, "count": 2}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 18998, "average": 2834, "total": 53851277}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 1932, "average": 1874, "total": 3621457}}}}
+{"type": "printf", "data": "59880955912155\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46248}, {"min": 4096, "max": 8191, "count": 556}, {"min": 8192, "max": 16383, "count": 583}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2486}, {"min": 1024, "max": 2047, "count": 4139}, {"min": 2048, "max": 4095, "count": 732}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 22}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47482, "average": 2708, "total": 128624576}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7384, "average": 1330, "total": 9825327}}}}
+{"type": "printf", "data": "59881955950671\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59882955861002\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59883955860515\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59884955860031\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59885955859604\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59886955859747\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59887955859874\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59888955860494\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59889955860083\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59890955860352\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59891955860293\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59892955975861\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4164}, {"min": 2048, "max": 4095, "count": 762}, {"min": 4096, "max": 8191, "count": 1}, {"min": 8192, "max": 16383, "count": 23}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7447, "average": 1337, "total": 9959994}}}}
+{"type": "printf", "data": "59893955939200\n"}
+{"type": "hist", "data": {"@compress_ns": {"39938,1": [{"min": 1024, "max": 2047, "count": 38}, {"min": 2048, "max": 4095, "count": 46740}, {"min": 4096, "max": 8191, "count": 566}, {"min": 8192, "max": 16383, "count": 584}, {"min": 16384, "max": 32767, "count": 53}, {"min": 32768, "max": 65535, "count": 3}, {"min": 65536, "max": 131071, "count": 0}, {"min": 131072, "max": 262143, "count": 1}]}}}
+{"type": "hist", "data": {"@decompress_ns": {"39938,1": [{"min": 512, "max": 1023, "count": 2493}, {"min": 1024, "max": 2047, "count": 4172}, {"min": 2048, "max": 4095, "count": 784}, {"min": 4096, "max": 8191, "count": 5}, {"min": 8192, "max": 16383, "count": 29}, {"min": 16384, "max": 32767, "count": 4}]}}}
+{"type": "stats", "data": {"@compress": {"39938,1": {"count": 47985, "average": 2708, "total": 129984509}}}}
+{"type": "stats", "data": {"@decompress": {"39938,1": {"count": 7487, "average": 1350, "total": 10110016}}}}
+{"type": "printf", "data": "59894106831202\n"}
+
+

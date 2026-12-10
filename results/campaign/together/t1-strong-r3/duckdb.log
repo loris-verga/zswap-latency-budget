@@ -1,0 +1,3 @@
+duckdb 2.0.1: sf=1 threads=1 rounds=15
+generation: 10.03 s
+queries: 86.74 s

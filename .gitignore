@@ -5,6 +5,7 @@ build.log
 .venv/
 results/*
 !results/.gitkeep
+!results/campaign/
 ty.toml
 __pycache__/
 .vscode/

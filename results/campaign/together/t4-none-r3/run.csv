@@ -1,0 +1,4 @@
+name,memory_max,zswap_max,traced,max_pool_percent,start,end,exit_code,oom_kills,memory_peak,timed_out
+memcached,max,361628467,True,20,68986.063126671,69005.236151281,0,0,1174405120,False
+gap,max,352085606,True,20,68986.063444717,69007.747353349,0,0,1173250048,False
+duckdb,max,511491686,True,20,68986.063706919,69003.179776846,0,0,1527967744,False
