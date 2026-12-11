@@ -31,6 +31,9 @@ def add_cgroup_names(df, path):
 
 # Columns of metrics.csv that only grow (counters)
 COUNTERS = ["zswpin", "zswpout", "zswpwb", "pswpin", "pswpout", "psi_some_us", "psi_full_us"]
+# Counters that only the runs recorded after 2026-12-11 have
+NEW_COUNTERS = ["workingset_refault_anon", "workingset_restore_anon", "io_some_us", "io_full_us", "cpu_some_us",
+                "cpu_full_us", "cpu_user_us", "cpu_system_us"]
 
 
 def load_run(run_dir):
@@ -69,7 +72,8 @@ def load_run(run_dir):
     # 2. Kernel metrics: 
     # round_trip: read t back exactly as written, so it matches the t of the trace in the merge below
     seconds = pd.read_csv(run_dir / "metrics.csv", float_precision="round_trip")
-    seconds[COUNTERS] = seconds.groupby("cgroup_id")[COUNTERS].diff()
+    new = [c for c in NEW_COUNTERS if c in seconds.columns]
+    seconds[COUNTERS + new] = seconds.groupby("cgroup_id")[COUNTERS + new].diff()
     # Remove the first row of each cgroup (it has no previous row, so no difference), then make the counters integers again
     seconds = seconds.dropna(subset=COUNTERS).astype(dict.fromkeys(COUNTERS, int))
 
@@ -133,6 +137,10 @@ def load_runs(results):
               zswap_out, zswap_in  pages stored in zswap and loaded from it, counted by the kernel (memory.stat). The
                            trace misses the loads of pages stored uncompressed, which are copied, not decompressed
               writeback    pages written back from zswap to the swap disk
+              io_some, cpu_some  share of the time its threads lost waiting for I/O, for a CPU (PSI some)
+              cpu_s, cpu_kernel_s  CPU time of its threads, all of it and in the kernel, s
+              refault, restore  anonymous pages brought back, and those of them in active use before their eviction
+                           (the last five only for the runs that recorded them, NaN otherwise)
               disk_out, disk_in  pages written to and read from the swap disk
       hist  latency histograms of each run and application: phase, run, app, operation, sync, min_ns, max_ns, count
     Rows only count the useful part of the run: the part that the performance measures (see workload_performance),
@@ -184,6 +192,12 @@ def load_runs(results):
                    else float("nan"),
                    "psi_some": (seconds["psi_some_us"] * seconds["w"]).sum() / 1e6 / weight,
                    "psi_full": (seconds["psi_full_us"] * seconds["w"]).sum() / 1e6 / weight}
+            # Only in the runs that recorded them (NEW_COUNTERS), else NaN
+            recorded = lambda column: (seconds[column] * seconds["w"]).sum() if column in seconds else float("nan")
+            row["io_some"], row["cpu_some"] = recorded("io_some_us") / 1e6 / weight, recorded("cpu_some_us") / 1e6 / weight
+            row["cpu_s"] = (recorded("cpu_user_us") + recorded("cpu_system_us")) / 1e6
+            row["cpu_kernel_s"] = recorded("cpu_system_us") / 1e6
+            row["refault"], row["restore"] = recorded("workingset_refault_anon"), recorded("workingset_restore_anon")
             for operation in ("compress", "decompress"):
                 row[f"{operation}_count"] = stats.loc[stats["operation"] == operation, "count"].sum()
                 row[f"{operation}_s"] = ns.get(operation, 0) / 1e9
@@ -215,7 +229,7 @@ def load_runs(results):
     columns = ["phase", "run", "app", "threads", "level", "round", "limit", "budget", "status", "duration", "useful_s", "late_s",
                "performance", "slowdown", "memory_peak", "memory_mean", "saved_pct", "psi_some", "psi_full", "compress_count", "decompress_count",
                "compress_s", "decompress_s", "sync_s", "ratio", "zswap_out", "zswap_in", "writeback", "disk_out",
-               "disk_in"]
+               "disk_in", "io_some", "cpu_some", "cpu_s", "cpu_kernel_s", "refault", "restore"]
     hist = pd.concat(hists, ignore_index=True)[["phase", "run", "app", "operation", "sync", "min_ns", "max_ns", "count"]]
     return runs[columns], hist
 
@@ -243,7 +257,12 @@ def add_signals(runs):
       zswap_pct  share of the time of its threads spent compressing and decompressing (trace, sync = 1), in %
       disk_k     pages read from the swap disk, in thousands per second
       back_k     pages brought back from zswap or from the swap disk, in thousands per second
-      lost_us    time lost for each page brought back from zswap or from the swap disk, summed over its threads, in us"""
+      lost_us    time lost for each page brought back from zswap or from the swap disk, summed over its threads, in us
+    and, for the runs that recorded them (NaN otherwise):
+      io_pct, cpu_pct  I/O and CPU pressure (PSI some), in %
+      busy_pct   share of the time of its threads spent on a CPU, in %
+      kernel_pct share of that CPU time spent in the kernel, in %
+      restore_pct  share of the pages brought back that were in active use before their eviction, in %"""
     lost = 1 - 1 / runs["slowdown"]
     useful = runs["useful_s"]
     return runs.assign(lost_pct=100 * lost, psi_pct=100 * runs["psi_some"],
@@ -251,7 +270,11 @@ def add_signals(runs):
                        disk_k=runs["disk_in"] / useful / 1000,
                        back_k=(runs["zswap_in"] + runs["disk_in"]) / useful / 1000,
                        lost_us=1e6 * lost * runs["threads"] * useful
-                       / (runs["zswap_in"] + runs["disk_in"]).replace(0, float("nan")))
+                       / (runs["zswap_in"] + runs["disk_in"]).replace(0, float("nan")),
+                       io_pct=100 * runs["io_some"], cpu_pct=100 * runs["cpu_some"],
+                       busy_pct=100 * runs["cpu_s"] / (runs["threads"] * useful),
+                       kernel_pct=100 * runs["cpu_kernel_s"] / runs["cpu_s"],
+                       restore_pct=100 * runs["restore"] / runs["refault"])
 
 
 SUMMARY = ["slowdown", "performance", "saved_pct", "psi_pct", "ratio", "back_k", "lost_us"]

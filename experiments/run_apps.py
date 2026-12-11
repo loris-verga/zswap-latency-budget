@@ -48,7 +48,8 @@ from zswap_metrics import STAT_FIELDS, parse_trace, read_cgroup
 EXPERIMENTS = Path(__file__).resolve().parent
 CGROUPS = Path("/sys/fs/cgroup")
 POOL_PERCENT = Path("/sys/module/zswap/parameters/max_pool_percent")
-METRIC_FIELDS = ["t", "cgroup_id", "memory_current", "swap_current", *STAT_FIELDS, "psi_some_us", "psi_full_us"]
+METRIC_FIELDS = ["t", "cgroup_id", "memory_current", "swap_current", *STAT_FIELDS, "psi_some_us", "psi_full_us",
+                 "io_some_us", "io_full_us", "cpu_some_us", "cpu_full_us", "cpu_user_us", "cpu_system_us"]
 RUN_FIELDS = ["name", "memory_max", "zswap_max", "traced", "max_pool_percent", "start", "end", "exit_code", "oom_kills",
               "memory_peak", "timed_out"]
 

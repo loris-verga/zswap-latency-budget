@@ -6,6 +6,7 @@ build.log
 results/*
 !results/.gitkeep
 !results/campaign/
+!results/pressure/
 ty.toml
 __pycache__/
 .vscode/

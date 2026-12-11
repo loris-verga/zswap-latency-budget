@@ -72,7 +72,8 @@ def parse_trace(lines):
                             })
 
 # Fields of memory.stat kept by read_cgroup: zswap, and swap-device activity (pages)
-STAT_FIELDS = ["zswap", "zswapped", "zswpin", "zswpout", "zswpwb", "pswpin", "pswpout"]
+STAT_FIELDS = ["zswap", "zswapped", "zswpin", "zswpout", "zswpwb", "pswpin", "pswpout",
+               "workingset_refault_anon", "workingset_restore_anon"]
 
 def read_cgroup(path):
     """Read the memory files of one cgroup (e.g. /sys/fs/cgroup/test) now and return a dict:
@@ -81,6 +82,10 @@ def read_cgroup(path):
       zswap, zswapped  compressed and original bytes stored in zswap (memory.stat)
       zswpin, zswpout, zswpwb   pages loaded, stored, written back since the cgroup was created (memory.stat)
       psi_some_us, psi_full_us  total time (µs) some / all of its tasks were stalled on memory (memory.pressure)
+      io_some_us, io_full_us, cpu_some_us, cpu_full_us   the same for I/O and CPU (io.pressure, cpu.pressure)
+      cpu_user_us, cpu_system_us   CPU time of its tasks in user and kernel mode (cpu.stat)
+      workingset_refault_anon, workingset_restore_anon   anonymous pages brought back after their eviction, and
+                       those of them that were in active use before it: only these count in memory PSI (memory.stat)
       memory_current   bytes of RAM used (memory.current)
       swap_current     bytes of swap space in use, zswap-held pages included (memory.swap.current)
       pswpin, pswpout  pages read from / written to the swap disk (memory.stat)
@@ -98,11 +103,16 @@ def read_cgroup(path):
     for field in STAT_FIELDS:
         row[field] = int(stat[field])
 
-    # memory.pressure: "some avg10=0.00 avg60=0.00 avg300=0.00 total=123", then the same for "full"
-    with open(f"{path}/memory.pressure") as f:
-        for line in f:
-            kind, *values = line.split()
-            row[f"psi_{kind}_us"] = int(values[-1].removeprefix("total="))
+    # <resource>.pressure: "some avg10=0.00 avg60=0.00 avg300=0.00 total=123", then the same for "full"
+    for resource, prefix in (("memory", "psi"), ("io", "io"), ("cpu", "cpu")):
+        with open(f"{path}/{resource}.pressure") as f:
+            for line in f:
+                kind, *values = line.split()
+                row[f"{prefix}_{kind}_us"] = int(values[-1].removeprefix("total="))
+
+    with open(f"{path}/cpu.stat") as f:
+        cpu = dict(line.split() for line in f)
+    row["cpu_user_us"], row["cpu_system_us"] = int(cpu["user_usec"]), int(cpu["system_usec"])
 
     return row
 
