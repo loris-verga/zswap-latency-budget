@@ -179,7 +179,9 @@ def load_runs(results):
                 pd.DataFrame(columns=["operation", "sync", "count", "total_ns", "w"])
             stats = stats.assign(count=stats["count"] * stats["w"], total_ns=stats["total_ns"] * stats["w"])
             weight = seconds["w"].sum()
-            instants = seconds[seconds["t"].between(start, end)]  # values read at time t, not summed over the second
+            # Values read at time t, not summed over the second. The last second of the run is left out: the workload may
+            # already be exiting and freeing its memory
+            instants = seconds[seconds["t"].between(start, min(end, app.end - 1))]
             ns = stats.groupby("operation")["total_ns"].sum()
             row = {"phase": run_dir.parent.name, "run": run_dir.name, "app": app.name,
                    "threads": int(name["threads"]), "level": name["level"], "round": int(name["round"]),
