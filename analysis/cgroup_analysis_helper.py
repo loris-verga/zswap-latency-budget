@@ -2,6 +2,7 @@ import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+import numpy as np
 import pandas as pd
 
 # Add the experiment/ to syspath in order to have access to swap_metric 
@@ -99,6 +100,9 @@ def load_run(run_dir):
 
 
 
+# A memcached run is left out when a memtier thread finished more than LATE_S seconds after the mean one
+LATE_S = 2
+
 # Name of a run folder of experiments/campaign.py: thread count, level (threads and together phases only), round
 RUN_NAME = re.compile(r"(?:^|-)t(?P<threads>\d+)(?:-(?P<level>light|strong|none))?-.*?r(?P<round>\d+)$")
 
@@ -111,48 +115,88 @@ def load_runs(results):
               phase, run (folder name), app, threads, level, round
               limit        memory.max in % of the app's peak memory (highest memory.peak of its reference runs)
               budget       memory.zswap.max in % of memory.max
-              status       ok, cut (stopped after 5x its reference duration), oom (OOM-killed) or failed
-              duration     s
+              status       ok, cut (stopped after 10x its reference duration), oom (OOM-killed), late (memcached only:
+                           a memtier thread finished more than LATE_S after the mean one), or failed
+              duration     s, of the whole run
+              useful_s     s, of its useful part (see below)
               performance  the app's own measure (APPS[app]["perf"]: memcached requests/s, GAP s per trial,
                            DuckDB s of queries), only for status ok
               slowdown     how many times slower than the median of its reference runs at the same thread count
               memory_peak, memory_mean  highest memory.peak of its cgroup, and mean memory.current while it ran (bytes)
+              saved_pct    how much less memory it used than in its reference runs at the same thread count (median
+                           memory_mean), in % of theirs
               psi_some, psi_full  share of the time some / all of its threads waited for memory
               compress_count, decompress_count, compress_s, decompress_s  zswap operations on its pages and time in
                            them (eBPF), all threads
               sync_s       part of that time in its own threads (it waited for the operation)
               ratio        compression ratio of its pages in zswap (size before / after)
-              writeback, disk_in  pages written back from zswap to the swap disk, pages read from the swap disk
+              zswap_out, zswap_in  pages stored in zswap and loaded from it, counted by the kernel (memory.stat). The
+                           trace misses the loads of pages stored uncompressed, which are copied, not decompressed
+              writeback    pages written back from zswap to the swap disk
+              disk_out, disk_in  pages written to and read from the swap disk
       hist  latency histograms of each run and application: phase, run, app, operation, sync, min_ns, max_ns, count
-    Rows only count the seconds while the application ran."""
+    Rows only count the useful part of the run: the part that the performance measures (see workload_performance),
+    of length useful_s. A counter (operations, PSI, pages) counts for the share of its second inside that part; a
+    value read at an instant (memory.current, the zswap sizes) counts if read inside it. For a run that did not
+    finish, rows count the whole run. duration and memory_peak still cover the whole run.
+    late_s is set for memcached only (see workload_performance)."""
     rows, hists = [], []
     for run_dir in sorted(path.parent for path in Path(results).glob("*/*/run.csv")):
         name = RUN_NAME.search(run_dir.name)
         run = load_run(run_dir)
         for app in run.apps.itertuples():
-            seconds = run.seconds[(run.seconds["name"] == app.name) & run.seconds["t"].between(app.start, app.end)]
-            stats = run.stats[(run.stats["name"] == app.name) & run.stats["t"].between(app.start, app.end)] \
-                if len(run.stats) else pd.DataFrame(columns=["operation", "sync", "count", "total_ns"])
             status = "cut" if app.timed_out else "oom" if app.oom_kills else "ok" if app.exit_code == 0 else "failed"
+            if status == "ok" and getattr(app, "late_s", 0) > LATE_S:
+                status = "late"  # one late client thread lowers memtier's throughput: not a measure of memcached
+            setup, tail, useful = (getattr(app, key, float("nan")) for key in ("setup_s", "tail_s", "useful_s"))
+            if status != "ok":
+                start, end = app.start, app.end
+            elif not pd.isna(setup):  # memcached
+                start, end = app.start + setup, app.end - tail
+            else:
+                start, end = app.end - useful, app.end
+            useful = end - start
+
+            def window(df):
+                """The rows of df for this application that overlap [start, end], with w, the share of their
+                second (t - 1 to t) inside it."""
+                if df.empty:
+                    return df.assign(w=pd.Series(dtype=float))
+                df = df[df["name"] == app.name]
+                w = (np.minimum(df["t"], end) - np.maximum(df["t"] - 1, start)).clip(0, 1)
+                return df.assign(w=w)[w > 0]
+
+            seconds = window(run.seconds)
+            stats = window(run.stats) if len(run.stats) else \
+                pd.DataFrame(columns=["operation", "sync", "count", "total_ns", "w"])
+            stats = stats.assign(count=stats["count"] * stats["w"], total_ns=stats["total_ns"] * stats["w"])
+            weight = seconds["w"].sum()
+            instants = seconds[seconds["t"].between(start, end)]  # values read at time t, not summed over the second
             ns = stats.groupby("operation")["total_ns"].sum()
             row = {"phase": run_dir.parent.name, "run": run_dir.name, "app": app.name,
                    "threads": int(name["threads"]), "level": name["level"], "round": int(name["round"]),
                    "memory_max": pd.to_numeric(app.memory_max, errors="coerce"),
                    "zswap_max": pd.to_numeric(app.zswap_max, errors="coerce"), "memory_peak": app.memory_peak,
-                   "status": status, "duration": app.duration, "memory_mean": seconds["memory_current"].mean(),
+                   "status": status, "duration": app.duration, "useful_s": useful if status == "ok" else float("nan"),
+                   "late_s": getattr(app, "late_s", float("nan")),
+                   "memory_mean": instants["memory_current"].mean(),
                    "performance": getattr(app, APPS[app.name]["perf"][0], float("nan")) if status == "ok"
                    else float("nan"),
-                   "psi_some": seconds["psi_some_us"].sum() / 1e6 / len(seconds),
-                   "psi_full": seconds["psi_full_us"].sum() / 1e6 / len(seconds)}
+                   "psi_some": (seconds["psi_some_us"] * seconds["w"]).sum() / 1e6 / weight,
+                   "psi_full": (seconds["psi_full_us"] * seconds["w"]).sum() / 1e6 / weight}
             for operation in ("compress", "decompress"):
                 row[f"{operation}_count"] = stats.loc[stats["operation"] == operation, "count"].sum()
                 row[f"{operation}_s"] = ns.get(operation, 0) / 1e9
             row["sync_s"] = stats.loc[stats["sync"] == 1, "total_ns"].sum() / 1e9
-            row["ratio"] = seconds["zswapped"].sum() / seconds["zswap"].sum() if seconds["zswap"].sum() else float("nan")
-            row["writeback"], row["disk_in"] = seconds["zswpwb"].sum(), seconds["pswpin"].sum()
+            weighted = lambda column: (seconds[column] * seconds["w"]).sum()
+            row["ratio"] = instants["zswapped"].sum() / instants["zswap"].sum() if instants["zswap"].sum() else float("nan")
+            row["zswap_out"], row["zswap_in"] = weighted("zswpout"), weighted("zswpin")
+            row["writeback"] = weighted("zswpwb")
+            row["disk_out"], row["disk_in"] = weighted("pswpout"), weighted("pswpin")
             rows.append(row)
             if len(run.hist):
-                hist = run.hist[(run.hist["name"] == app.name) & run.hist["t"].between(app.start, app.end)]
+                hist = window(run.hist)
+                hist = hist.assign(count=hist["count"] * hist["w"])
                 hists.append(hist.groupby(["operation", "sync", "min_ns", "max_ns"], as_index=False)["count"].sum()
                              .assign(phase=row["phase"], run=row["run"], app=app.name))
     runs = pd.DataFrame(rows)
@@ -165,11 +209,62 @@ def load_runs(results):
     base = pd.Series(list(zip(runs["app"], runs["threads"])), index=runs.index).map(base)
     higher_is_better = runs["app"].map(lambda app: APPS[app]["perf"][1])
     runs["slowdown"] = (base / runs["performance"]).where(higher_is_better, runs["performance"] / base)
-    columns = ["phase", "run", "app", "threads", "level", "round", "limit", "budget", "status", "duration",
-               "performance", "slowdown", "memory_peak", "memory_mean", "psi_some", "psi_full", "compress_count", "decompress_count",
-               "compress_s", "decompress_s", "sync_s", "ratio", "writeback", "disk_in"]
+    memory = reference.groupby(["app", "threads"])["memory_mean"].median()
+    memory = pd.Series(list(zip(runs["app"], runs["threads"])), index=runs.index).map(memory)
+    runs["saved_pct"] = 100 * (1 - runs["memory_mean"] / memory)
+    columns = ["phase", "run", "app", "threads", "level", "round", "limit", "budget", "status", "duration", "useful_s", "late_s",
+               "performance", "slowdown", "memory_peak", "memory_mean", "saved_pct", "psi_some", "psi_full", "compress_count", "decompress_count",
+               "compress_s", "decompress_s", "sync_s", "ratio", "zswap_out", "zswap_in", "writeback", "disk_out",
+               "disk_in"]
     hist = pd.concat(hists, ignore_index=True)[["phase", "run", "app", "operation", "sync", "min_ns", "max_ns", "count"]]
     return runs[columns], hist
+
+
+LEVELS = ["light", "middle", "strong"]
+
+
+def at_levels(runs):
+    """The runs of the curve phase that finished, at the three levels of each workload, with their level in a column:
+    the 2nd, 3rd and 4th limits of its zone (APPS[app]["zone"])."""
+    curve = runs[(runs["phase"] == "curve") & (runs["status"] == "ok")]
+    parts = [curve[(curve["app"] == app) & (curve["limit"] == limit)].assign(level=level)
+             for app in APPS for level, limit in zip(LEVELS, APPS[app]["zone"][1:4])]
+    out = pd.concat(parts)
+    out["level"] = pd.Categorical(out["level"], LEVELS, ordered=True)
+    return out
+
+
+
+def add_signals(runs):
+    """Add to runs (from load_runs) the time each run lost and what the kernel and the trace measured meanwhile, over
+    the useful part of the run:
+      lost_pct   share of its time that the workload lost, 1 - 1/slowdown, in %
+      psi_pct    PSI some: share of its threads' time lost waiting for memory, as the kernel counts it, in %
+      zswap_pct  share of the time of its threads spent compressing and decompressing (trace, sync = 1), in %
+      disk_k     pages read from the swap disk, in thousands per second
+      back_k     pages brought back from zswap or from the swap disk, in thousands per second
+      lost_us    time lost for each page brought back from zswap or from the swap disk, summed over its threads, in us"""
+    lost = 1 - 1 / runs["slowdown"]
+    useful = runs["useful_s"]
+    return runs.assign(lost_pct=100 * lost, psi_pct=100 * runs["psi_some"],
+                       zswap_pct=100 * runs["sync_s"] / (runs["threads"] * useful),
+                       disk_k=runs["disk_in"] / useful / 1000,
+                       back_k=(runs["zswap_in"] + runs["disk_in"]) / useful / 1000,
+                       lost_us=1e6 * lost * runs["threads"] * useful
+                       / (runs["zswap_in"] + runs["disk_in"]).replace(0, float("nan")))
+
+
+SUMMARY = ["slowdown", "performance", "saved_pct", "psi_pct", "ratio", "back_k", "lost_us"]
+
+
+def summarize(runs, keys):
+    """The median of the main measures (SUMMARY, with add_signals) over the runs that finished, grouped by keys, and
+    finished, how many of the runs finished, as "finished/all"."""
+    runs = add_signals(runs)
+    groups = runs.groupby(keys, observed=True)
+    table = runs[runs["status"] == "ok"].groupby(keys, observed=True)[SUMMARY].median()
+    finished = groups["status"].apply(lambda s: f"{(s == 'ok').sum()}/{len(s)}")
+    return table.reindex(finished.index).assign(finished=finished)
 
 def compare_ebpf_with_kernel(run):
     """Check that the eBPF trace counts the same zswap operations as the kernel.

@@ -112,6 +112,11 @@ def workload_performance(log_path):
       memcached  ops_per_s, avg_ms, p50_ms, p99_ms, p999_ms of the run phase (memtier's last "Totals" line)
       GAP        trial_s, the mean time of one trial ("Average Time")
       DuckDB     queries_s, the time of the queries ("queries:" line)
+    and the part of the run that the performance measures: useful_s, its duration (the trials of GAP, the queries of
+    DuckDB), which ends the run. For memcached, the part is the run phase of memtier instead: it starts setup_s after
+    the run (the server's start and memtier's load phase, its first "Wall time", plus 0.5 s) and ends tail_s = 1 s
+    before it (memcached.sh then stops the server). late_s is how much later than its mean thread the last memtier
+    thread finished: one late client thread lowers the measured throughput.
     Empty for the microbenchmarks: their duration in run.csv is their performance."""
     if not Path(log_path).exists():
         return {}
@@ -120,11 +125,15 @@ def workload_performance(log_path):
     if totals:
         # Columns: Ops/sec Hits/sec Misses/sec Avg.Latency p50 p99 p99.9 KB/sec (latencies in ms)
         ops, _, _, avg, p50, p99, p999, _ = (float(x) for x in totals[-1].split())
-        return {"ops_per_s": ops, "avg_ms": avg, "p50_ms": p50, "p99_ms": p99, "p999_ms": p999}
+        requests = int(re.findall(r"(\d+) ops,", text)[-1])  # the last progress line of the run phase
+        walls = [float(w) for w in re.findall(r"Wall time:\s+([\d.]+)s", text)]
+        return {"ops_per_s": ops, "avg_ms": avg, "p50_ms": p50, "p99_ms": p99, "p999_ms": p999,
+                "setup_s": walls[0] + 0.5, "tail_s": 1.0, "late_s": walls[-1] - requests / ops}
     gap = re.search(r"^Average Time:\s+([\d.]+)", text, re.MULTILINE)
     if gap:
-        return {"trial_s": float(gap.group(1))}
+        trials = [float(t) for t in re.findall(r"^Trial Time:\s+([\d.]+)", text, re.MULTILINE)]
+        return {"trial_s": float(gap.group(1)), "useful_s": sum(trials)}
     duck = re.search(r"^queries: ([\d.]+) s", text, re.MULTILINE)
     if duck:
-        return {"queries_s": float(duck.group(1))}
+        return {"queries_s": float(duck.group(1)), "useful_s": float(duck.group(1))}
     return {}
