@@ -106,8 +106,8 @@ def plot_latency(hist):
 
 def plot_signals(signals):
     """Plot the slowdown against PSI, the time in zswap operations and the pages brought back from zswap or the swap
-    disk (signals: one row per workload and limit, with slowdown, psi_pct, zswap_pct and back_k). One panel per measure, one line per
-    workload, from its highest limit to its lowest. Return the figure."""
+    disk (signals: one row per workload and limit, with slowdown, psi_pct, zswap_pct and back_k). One panel per measure,
+    one line per workload, from its highest limit to its lowest. Return the figure."""
     measures = [("psi_pct", "PSI some (% of the time)"), ("zswap_pct", "Time in zswap operations (% of thread time)"),
                 ("back_k", "Pages brought back (thousand/s)")]
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.9), sharey=True)

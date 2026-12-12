@@ -291,6 +291,26 @@ def summarize(runs, keys):
     finished = groups["status"].apply(lambda s: f"{(s == 'ok').sum()}/{len(s)}")
     return table.reindex(finished.index).assign(finished=finished)
 
+def gap_trials(results):
+    """Split each GAP run of the together phase of a campaign (e.g. "../results/campaign") into the trials that ended
+    before the other workloads finished, and those that started after. Return one row per run with threads, level,
+    round, with_others_s and alone_s (mean time of a trial in each group, s), and their ratio."""
+    rows = []
+    for run_dir in sorted(Path(results, "together").glob("*/")):
+        apps = pd.read_csv(run_dir / "run.csv").set_index("name")
+        trials = [float(t) for t in re.findall(r"Trial Time:\s+([\d.]+)", (run_dir / "gap.log").read_text())]
+        others = apps.drop(index="gap")["end"].max()
+        ends = apps.loc["gap", "end"] - np.cumsum(trials[::-1])[::-1] + trials  # the trials run back to back
+        name = RUN_NAME.search(run_dir.name)
+        with_others = [t for t, end in zip(trials, ends) if end <= others]
+        alone = [t for t, end in zip(trials, ends) if end - t >= others]
+        rows.append(dict(threads=int(name["threads"]), level=name["level"], round=int(name["round"]),
+                         with_others_s=np.mean(with_others) if with_others else np.nan,
+                         alone_s=np.mean(alone) if alone else np.nan))
+    table = pd.DataFrame(rows)
+    return table.assign(ratio=table["with_others_s"] / table["alone_s"])
+
+
 def compare_ebpf_with_kernel(run):
     """Check that the eBPF trace counts the same zswap operations as the kernel.
     Return run.seconds  with three more columns:

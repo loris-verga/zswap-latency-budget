@@ -7,6 +7,7 @@ results/*
 !results/.gitkeep
 !results/campaign/
 !results/pressure/
+!results/overhead-server/
 ty.toml
 __pycache__/
 .vscode/
