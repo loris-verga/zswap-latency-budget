@@ -8,6 +8,15 @@ import pandas as pd
 COLORS = {"memcached": "#257de0", "gap": "#f47230", "duckdb": "#00b894"}
 MARKERS = {"memcached": "o", "gap": "s", "duckdb": "^"}
 
+# Sizes of the lines, markers and grid of the notebook figures. save_for_report draws the same figures with the smaller
+# sizes of REPORT, at the width of a column or of the page of the report (inches).
+plt.rcParams.update({"lines.linewidth": 2, "lines.markersize": 6, "lines.markeredgewidth": 1.5, "grid.color": "#e5e5e5",
+                     "grid.linewidth": 1})
+REPORT = {"font.size": 7, "lines.linewidth": 1.2, "lines.markersize": 3.5, "lines.markeredgewidth": 0.8,
+          "grid.linewidth": 0.5, "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
+          "pdf.fonttype": 42}
+COLUMN, PAGE = 3.33, 7.0
+
 
 def curve_slowdown(runs, threads=4):
     """The slowdown of each workload alone at each memory limit of the curve phase (runs from load_runs).
@@ -33,23 +42,23 @@ def plot_slowdown_curve(curve):
         for app, color in COLORS.items():
             c = curve[curve["app"] == app]
             ax.fill_between(c["limit"], c["min"], c["max"], color=color, alpha=0.12, linewidth=0)
-            ax.plot(c["limit"], c["median"], color=color, linewidth=2, marker=MARKERS[app], markersize=6,
-                    markeredgecolor="white", markeredgewidth=1.5)
+            ax.plot(c["limit"], c["median"], color=color, marker=MARKERS[app], markeredgecolor="white")
             for limit in c.loc[c["median"].isna(), "limit"]:
-                ax.plot(limit, 6.3, marker="x", color=color, markersize=8, markeredgewidth=2)
-        ax.grid(color="#e5e5e5", linewidth=1)
+                ax.plot(limit, 6.3, marker="x", color=color, markersize=1.3 * plt.rcParams["lines.markersize"],
+                        markeredgewidth=plt.rcParams["lines.linewidth"])
+        ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
     full.set_xlim(101, 33)
     zoom.set_xlim(100.3, 89.5)
     full.set_ylim(0.8, 6.6)
-    full.text(42, 6.3, "memcached did not finish", color="#444444", va="center", ha="right", fontsize=9)
+    full.text(42, 6.3, "memcached did not finish", color="#444444", va="center", ha="right", fontsize="small")
     for app in COLORS:  # the name of each workload at the end of its line
         last = curve[(curve["app"] == app) & curve["median"].notna()].sort_values("limit").iloc[0]
         full.annotate(app, (last["limit"], last["median"]), xytext=(6, 0), textcoords="offset points",
-                      va="center", fontsize=9, color="#191919")
+                      va="center", fontsize="small", color="#191919")
     full.set_xlabel("Memory limit (% of peak memory)")
-    zoom.set_xlabel("Memory limit (%), zoom")
+    zoom.set_xlabel("Zoom (%)")
     full.set_ylabel("Slowdown (x)")
     fig.suptitle("Slowdown of each workload alone at 4 threads, by memory limit")
     fig.tight_layout()
@@ -62,12 +71,11 @@ def plot_savings(curve):
     fig, ax = plt.subplots(figsize=(7, 4.2))
     for app, color in COLORS.items():
         c = curve[(curve["app"] == app) & curve["median"].notna()].sort_values("saved")
-        ax.plot(c["saved"], c["median"], color=color, linewidth=2, marker=MARKERS[app], markersize=6,
-                markeredgecolor="white", markeredgewidth=1.5)
+        ax.plot(c["saved"], c["median"], color=color, marker=MARKERS[app], markeredgecolor="white")
         last = c.iloc[-1]  # the name of the workload at the end of its line
         ax.annotate(app, (last["saved"], last["median"]), xytext=(6, 0), textcoords="offset points",
-                    va="center", fontsize=9, color="#191919")
-    ax.grid(color="#e5e5e5", linewidth=1)
+                    va="center", fontsize="small", color="#191919")
+    ax.grid(True)
     ax.set_axisbelow(True)
     ax.spines[["top", "right"]].set_visible(False)
     ax.set_xlim(-2, 62)
@@ -87,18 +95,18 @@ def plot_latency(hist):
     for ax, operation, title in zip(axes, ["compress", "decompress"], ["Compression", "Decompression"]):
         for app, color in COLORS.items():
             buckets = hist[(hist["app"] == app) & (hist["operation"] == operation)].groupby("min_ns")["count"].sum()
-            ax.plot(buckets.index / 1000, 100 * buckets / buckets.sum(), color=color, linewidth=2, marker=MARKERS[app],
-                    markersize=6, markeredgecolor="white", markeredgewidth=1.5, label=app)
+            ax.plot(buckets.index / 1000, 100 * buckets / buckets.sum(), color=color, marker=MARKERS[app],
+                    markeredgecolor="white", label=app)
         ax.set_xscale("log", base=2)
         ax.set_xlim(0.2, 70)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
-        ax.grid(color="#e5e5e5", linewidth=1)
+        ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
         ax.set_title(title)
-        ax.set_xlabel("Time, start of its bucket (us)")
+        ax.set_xlabel("Time, start of its bucket (µs)")
     axes[0].set_ylabel("Share of the operations (%)")
-    axes[0].legend(frameon=False)
+    axes[1].legend(frameon=False, loc="center right")
     fig.suptitle("Time of one zswap operation, each workload alone at 4 threads")
     fig.tight_layout()
     return fig
@@ -114,9 +122,9 @@ def plot_signals(signals):
     for ax, (column, label) in zip(axes, measures):
         for app, color in COLORS.items():
             s = signals[signals["app"] == app].sort_values("limit", ascending=False)
-            ax.plot(s[column], s["slowdown"], color=color, linewidth=2, marker=MARKERS[app], markersize=6,
-                    markeredgecolor="white", markeredgewidth=1.5, label=app)
-        ax.grid(color="#e5e5e5", linewidth=1)
+            ax.plot(s[column], s["slowdown"], color=color, marker=MARKERS[app], markeredgecolor="white",
+                    label=app)
+        ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
         ax.set_xlabel(label)
@@ -125,3 +133,21 @@ def plot_signals(signals):
     fig.suptitle("Slowdown against what the kernel and the trace measure, each workload alone at 4 threads")
     fig.tight_layout()
     return fig
+
+
+def save_for_report(plot, data, path, size):
+    """Draw a figure of this module (plot, called on data) with the sizes of REPORT, at size (width, height) in inches,
+    and save it as PDF to path. The figure loses its title, which the caption of the report replaces, and its legend
+    moves above the panels, where it covers no line."""
+    with plt.rc_context(REPORT):
+        fig = plot(data)
+        fig.set_layout_engine("constrained")
+        fig.suptitle("").set_in_layout(False)
+        for ax in fig.axes:
+            if ax.get_legend():
+                ax.get_legend().remove()
+                handles, labels = ax.get_legend_handles_labels()
+                fig.legend(handles, labels, loc="outside upper center", ncol=len(labels), frameon=False)
+        fig.set_size_inches(*size)
+        fig.savefig(path)
+        plt.close(fig)
