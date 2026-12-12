@@ -7,6 +7,7 @@ import pandas as pd
 # tell apart and which stays distinct in grayscale. Its yellow has a low contrast on white, so each line also gets a
 # direct label and its own marker, and the yellow goes to duckdb, whose min-max band is too thin to show anyway.
 COLORS = {"memcached": "#004488", "gap": "#BB5566", "duckdb": "#DDAA33"}
+NAMES = {"memcached": "memcached", "duckdb": "DuckDB", "gap": "GAP"}  # how the report writes each workload
 MARKERS = {"memcached": "o", "gap": "s", "duckdb": "^"}
 
 # Sizes of the lines, markers and grid of the notebook figures. save_for_report draws the same figures with the smaller
@@ -54,14 +55,14 @@ def plot_slowdown_curve(curve):
     full.set_xlim(101, 33)
     zoom.set_xlim(100.3, 89.5)
     full.set_ylim(0.8, 6.6)
-    full.text(42, 6.3, "memcached did not finish", color="#444444", va="center", ha="right", fontsize="small")
+    full.text(42, 6.3, "kernel killed memcached", color="#444444", va="center", ha="right", fontsize="small")
     for app in COLORS:  # the name of each workload at the end of its line
         last = curve[(curve["app"] == app) & curve["median"].notna()].sort_values("limit").iloc[0]
-        full.annotate(app, (last["limit"], last["median"]), xytext=(6, 0), textcoords="offset points",
+        full.annotate(NAMES[app], (last["limit"], last["median"]), xytext=(6, 0), textcoords="offset points",
                       va="center", fontsize="small", color="#191919")
     full.set_xlabel("Memory limit (% of peak memory)")
     zoom.set_xlabel("Zoom (%)")
-    full.set_ylabel("Slowdown (x)")
+    full.set_ylabel("Slowdown (×)")
     fig.suptitle("Slowdown of each workload alone at 4 threads, by memory limit")
     fig.tight_layout()
     return fig
@@ -75,7 +76,7 @@ def plot_savings(curve):
         c = curve[(curve["app"] == app) & curve["median"].notna()].sort_values("saved")
         ax.plot(c["saved"], c["median"], color=color, marker=MARKERS[app])
         last = c.iloc[-1]  # the name of the workload at the end of its line
-        ax.annotate(app, (last["saved"], last["median"]), xytext=(6, 0), textcoords="offset points",
+        ax.annotate(NAMES[app], (last["saved"], last["median"]), xytext=(6, 0), textcoords="offset points",
                     va="center", fontsize="small", color="#191919")
     ax.grid(True)
     ax.set_axisbelow(True)
@@ -83,7 +84,7 @@ def plot_savings(curve):
     ax.set_xlim(-2, 62)
     ax.set_ylim(0.8, 6.2)
     ax.set_xlabel("Memory saved (% of the memory used without a limit)")
-    ax.set_ylabel("Slowdown (x)")
+    ax.set_ylabel("Slowdown (×)")
     ax.set_title("Slowdown against memory saved, each workload alone at 4 threads")
     fig.tight_layout()
     return fig
@@ -98,7 +99,7 @@ def plot_latency(hist):
         for app, color in COLORS.items():
             buckets = hist[(hist["app"] == app) & (hist["operation"] == operation)].groupby("min_ns")["count"].sum()
             ax.plot(buckets.index / 1000, 100 * buckets / buckets.sum(), color=color, marker=MARKERS[app],
-                    label=app)
+                    label=NAMES[app])
         ax.set_xscale("log", base=2)
         ax.set_xlim(0.2, 70)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
@@ -108,7 +109,7 @@ def plot_latency(hist):
         ax.spines[["top", "right"]].set_visible(False)
         ax.set_title(title)
         ax.set_xlabel("Time, start of its bucket (µs)")
-    axes[0].set_ylabel("Share of the operations (%)")
+    axes[0].set_ylabel("Share (%)")
     axes[1].legend(frameon=False, loc="center right")
     fig.suptitle("Time of one zswap operation, each workload alone at 4 threads")
     fig.tight_layout()
@@ -126,7 +127,7 @@ def plot_signals(signals):
         for app, color in COLORS.items():
             s = signals[signals["app"] == app].sort_values("limit", ascending=False)
             ax.plot(s[column], s["slowdown"], color=color, marker=MARKERS[app],
-                    label=app)
+                    label=NAMES[app])
         ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
@@ -134,7 +135,7 @@ def plot_signals(signals):
         # An explicit line spacing: by default, matplotlib 3.11 spaces the lines of a label by the line height of the
         # font, which is large in STIX.
         ax.set_xlabel(label, linespacing=1.0)
-    axes[0].set_ylabel("Slowdown (x)")
+    axes[0].set_ylabel("Slowdown (×)")
     axes[0].legend(frameon=False)
     fig.suptitle("Slowdown against what the kernel and the trace measure, each workload alone at 4 threads")
     fig.tight_layout()
