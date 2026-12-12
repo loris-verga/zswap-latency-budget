@@ -18,6 +18,11 @@ the limit, results in results/campaign/long/; the limits are in % of the peak of
     python3 campaign.py long-together [--name NAME --controller-options=...]
                                          the three apps at once: without a limit (long/together-none/), or with the
                                          controller if --name is given (long/together-NAME/)
+--rounds N runs only the first N rounds of a phase (default 3). --apps gap,duckdb gives the apps of long-ref and
+long-controlled and their order (default: all three; "skewed" is the held-out synthetic app, see HELDOUT); --threads
+2 runs them at another thread count than the 4 of the long phases (folders -t2-, own refs). A file
+named STOP in this folder stops the phase before its next run: stopping a run by a signal would leave its workload
+running.
 Limits are in % of the app's peak memory, the highest memory_peak of its reference runs. The zone of an app is 5
 limits where it goes from about 1.2x to 5x slower than its references; its light, middle and strong limits are the
 2nd, 3rd and 4th. Its curve adds the limits above its zone, where it runs at about full speed (99 %, then every 5 %), and limits below
@@ -43,16 +48,22 @@ RESULTS = EXPERIMENTS.parent / "results" / "campaign"
 HOME = Path(os.path.expanduser("~"))
 GRAPH = HOME / "workloads/kron23.sg"
 ROUNDS = 3
+STOP = EXPERIMENTS / "STOP"    # if this file exists, a phase stops before its next run
 BUDGET = 30             # zswap budget, % of the memory limit
 THREADS = 4             # thread count of the curve and the sensitivity
 CUT = 10                # a run is stopped after CUT x the duration of its reference
 LONG = "long/"          # results subfolder of the long phases
 LONG_BUDGET = 10        # zswap budget of the long phases, % of the memory limit (sensitivity: 10 % beat 30 and 60 %)
 # Length of the long runs, about 4 min each at full speed (5M requests, 15 rounds and 5 trials took 11 to 16 s)
-LONG_ENV = {"memcached": ["MC_REQUESTS=100000000"], "duckdb": ["DUCK_ROUNDS=300"], "gap": []}
+LONG_ENV = {"memcached": ["MC_REQUESTS=100000000"], "duckdb": ["DUCK_ROUNDS=300"], "gap": [],
+            "skewed": ["SKEW_TOUCHES=1200000000"]}  # skewed: length not measured on the server yet, see its ref
 LONG_GAP_TRIALS = 60
-# Fixed limits of the long-fixed phase (% of peak): around each app's knee in the curve phase
-LONG_LIMITS = {"memcached": [70, 60, 55, 50], "duckdb": [85, 75, 70, 65], "gap": [99.5, 98]}
+# Fixed limits of the long-fixed phase (% of peak): around each app's knee in the curve phase; memcached 45-35 and
+# DuckDB 67.5 added after the first night (memcached was still at 1.0-1.1x at 50 %, DuckDB went from 1.04x to 1.53x
+# between 70 and 65 %). No GAP: its first ref run of a series holds 200-300 MB more for the whole run (1335 and 1546
+# MiB against 1118), so % of the peak does not give limits that bind GAP; its fixed runs of the first night are in
+# results/campaign/long-discarded/ (the short campaign has GAP at fixed limits)
+LONG_LIMITS = {"memcached": [70, 60, 55, 50, 45, 40, 35], "duckdb": [85, 75, 70, 67.5, 65], "gap": []}
 GAP = f"{HOME}/workloads/gapbs/pr -f {GRAPH} -n "  # + number of trials
 
 # For each application: its thread counts, the environment variable that sets them, the command that runs it, its
@@ -74,6 +85,17 @@ APPS = {
 }
 
 
+# Held-out app of the long phases (--apps skewed in long-ref and long-controlled): never used to fit the controller's
+# k, so its controlled runs test k on an app the fit has not seen. Synthetic, single-threaded, fixed work (its
+# duration in run.csv is its performance), 1 GB of 4:1 compressible pages with a hot 20 %.
+HELDOUT = {"skewed": {"threads": 1, "env": None, "command": "workloads/skewed_application.py"}}
+
+
+def threads_of(app, threads=THREADS):
+    """The thread count of app in the long phases (threads: --threads, for the three apps)."""
+    return HELDOUT[app]["threads"] if app in HELDOUT else threads
+
+
 def row(folder, app):
     """The row of app in folder/run.csv, or None if the run was not done."""
     path = RESULTS / folder / "run.csv"
@@ -85,7 +107,7 @@ def row(folder, app):
 
 def command_of(app, long):
     """The command of app; the long phases run GAP for LONG_GAP_TRIALS trials."""
-    return GAP + str(LONG_GAP_TRIALS) if long and app == "gap" else APPS[app]["command"]
+    return GAP + str(LONG_GAP_TRIALS) if long and app == "gap" else {**APPS, **HELDOUT}[app]["command"]
 
 
 def references(app, threads=None, base=""):
@@ -100,8 +122,10 @@ def references(app, threads=None, base=""):
 
 
 def peak_memory(app, base=""):
-    """The highest memory_peak (bytes) among the reference runs of app."""
-    return max(int(r["memory_peak"]) for _, r in references(app, base=base))
+    """The highest memory_peak (bytes) among the reference runs of app; for the long phases, only those at the thread
+    count of the long phases (the --threads refs must not move the limits of the 4-thread runs)."""
+    threads = threads_of(app) if base == LONG else None
+    return max(int(r["memory_peak"]) for _, r in references(app, threads, base))
 
 
 def reference_duration(app, threads, base=""):
@@ -136,12 +160,13 @@ def limits(app, limit, budget, base=""):
     return str(memory_max), str(memory_max * budget // 100)
 
 
-def runs(phase, name=None):
+def runs(phase, name=None, rounds=ROUNDS, apps=None, threads=THREADS):
     """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)].
-    name: the controller variant (long-controlled, long-together)."""
+    name: the controller variant (long-controlled, long-together). rounds: how many rounds. apps: the apps of
+    long-controlled, in order (default: all)."""
     zones = {app: APPS[app]["zone"] for app in APPS}
     plan = []
-    for r in range(1, ROUNDS + 1):
+    for r in range(1, rounds + 1):
         if phase == "ref":
             for app in APPS:
                 for t in APPS[app]["threads"]:
@@ -174,8 +199,9 @@ def runs(phase, name=None):
                                  [(app, t, *limits(app, None if k is None else zones[app][k], BUDGET)) for app in APPS],
                                  CUT * max(reference_duration(app, t) for app in APPS)))
         elif phase == "long-ref":
-            for app in APPS:
-                plan.append((f"{LONG}ref/{app}-t{THREADS}-r{r}", [(app, THREADS, "max", "max")], None))
+            for app in apps or APPS:
+                t = threads_of(app, threads)
+                plan.append((f"{LONG}ref/{app}-t{t}-r{r}", [(app, t, "max", "max")], None))
         elif phase == "long-fixed":
             for app in APPS:
                 for limit in LONG_LIMITS[app]:
@@ -184,10 +210,10 @@ def runs(phase, name=None):
                                  CUT * reference_duration(app, THREADS, LONG)))
         elif phase == "long-controlled":
             # No memory.max; the zswap budget is 10 % of the peak until the controller sets it
-            for app in APPS:
-                plan.append((f"{LONG}controlled-{name}/{app}-t{THREADS}-r{r}",
-                             [(app, THREADS, *limits(app, None, LONG_BUDGET, LONG))],
-                             CUT * reference_duration(app, THREADS, LONG)))
+            for app in apps or APPS:
+                plan.append((f"{LONG}controlled-{name}/{app}-t{threads_of(app, threads)}-r{r}",
+                             [(app, threads_of(app, threads), *limits(app, None, LONG_BUDGET, LONG))],
+                             CUT * reference_duration(app, threads_of(app, threads), LONG)))
         elif phase == "long-together":
             plan.append((f"{LONG}together-{name or 'none'}/t{THREADS}-r{r}",
                          [(app, THREADS, *limits(app, None, LONG_BUDGET, LONG)) for app in APPS],
@@ -204,7 +230,8 @@ def run(folder, apps, timeout, controller=None, long=False):
         # Read the graph outside GAP's cgroup, so that its file cache is not charged to GAP
         subprocess.run(["cat", str(GRAPH)], stdout=subprocess.DEVNULL, check=True)
     lengths = [v for app, *_ in apps for v in LONG_ENV[app]] if long else []
-    command = ["sudo", "env", *[f"{APPS[app]['env']}={t}" for app, t, *_ in apps], *lengths,
+    spec = {**APPS, **HELDOUT}
+    command = ["sudo", "env", *[f"{spec[app]['env']}={t}" for app, t, *_ in apps if spec[app]["env"]], *lengths,
                sys.executable, "run_apps.py", f"{RESULTS.name}/{folder}"]
     if timeout:
         command += ["--timeout", f"{timeout:.0f}"]
@@ -226,15 +253,29 @@ def main():
                                           "long-ref", "long-fixed", "long-controlled", "long-together"])
     parser.add_argument("--controller-options", default="", help="options of controller.py (long-controlled, long-together)")
     parser.add_argument("--name", help="name of the controller variant, added to the results folder")
+    parser.add_argument("--rounds", type=int, default=ROUNDS, help=f"run only the first rounds (default {ROUNDS})")
+    parser.add_argument("--threads", type=int, default=THREADS,
+                        help=f"thread count of the three apps in long-ref and long-controlled (default {THREADS}); "
+                             "another count tests the controller's k outside the conditions it was fitted on")
+    parser.add_argument("--apps", help="apps of long-ref and long-controlled, in order, separated by commas "
+                                       "(default: the three apps; also: skewed, the held-out app)")
     parser.add_argument("--dry-run", action="store_true", help="print the runs without starting them")
     args = parser.parse_args()
+    only = args.apps.split(",") if args.apps else None
+    names = [*APPS, *HELDOUT]
+    if only and (args.phase not in ("long-ref", "long-controlled") or any(app not in names for app in only)):
+        parser.error(f"--apps is for long-ref and long-controlled, with names among {', '.join(names)}")
+    if args.threads != THREADS and args.phase not in ("long-ref", "long-controlled"):
+        parser.error("--threads is for long-ref and long-controlled")
+    if not 1 <= args.rounds <= ROUNDS:
+        parser.error(f"--rounds must be between 1 and {ROUNDS}")
 
     if (args.controller_options or args.name) and args.phase not in ("long-controlled", "long-together"):
         parser.error("--controller-options and --name are for the long-controlled and long-together phases")
     if (args.controller_options or args.phase == "long-controlled") and not args.name:
         parser.error("give --name for a controller run, to keep its results apart")
     controlled = args.name is not None  # long-together without --name: no controller
-    plan = runs(args.phase, args.name)
+    plan = runs(args.phase, args.name, args.rounds, only, args.threads)
     todo = [p for p in plan if not (RESULTS / p[0] / "run.csv").exists()]
     print(f"{args.phase}: {len(plan)} runs, {len(plan) - len(todo)} already done", flush=True)
     for i, (folder, apps, timeout) in enumerate(todo, 1):
@@ -242,6 +283,8 @@ def main():
                                                           for app, t, m, z in apps)
               + (f", stopped after {timeout:.0f} s" if timeout else ""), flush=True)
         if not args.dry_run:
+            if STOP.exists():
+                sys.exit(f"{STOP} exists: stopped before {folder}")
             run(folder, apps, timeout, args.controller_options if controlled else None, args.phase.startswith("long-"))
 
 
