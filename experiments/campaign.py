@@ -8,18 +8,24 @@ the other; --dry-run prints the runs.
     python3 campaign.py sensitivity  each app alone at 4 threads and its middle limit, with zswap budgets of 10 and 60 %
     python3 campaign.py together     the three apps at once, each at its light limit, at its strong limit, or without a
                                      limit, all at 1 thread or all at 4
-    python3 campaign.py controlled   no memory.max: controller.py sets memory.high. Each app alone at each of its thread
-                                     counts, and the three together at 1 or 4 threads
-A variant of the controller goes to its own folder, so that it is not skipped as already done:
-    python3 campaign.py controlled --name backoff --controller-options="--backoff 0.25"
+Long runs (about 4 min each at full speed, so that controller.py has time to act), 4 threads, zswap budget 10 % of
+the limit, results in results/campaign/long/; the limits are in % of the peak of the long reference runs:
+    python3 campaign.py long-ref         each app alone without a limit
+    python3 campaign.py long-fixed       each app alone at each of its fixed limits (LONG_LIMITS)
+    python3 campaign.py long-controlled --name NAME [--controller-options="--target 0.25"]
+                                         each app alone, no memory.max: controller.py sets memory.high and
+                                         memory.zswap.max; results in long/controlled-NAME/
+    python3 campaign.py long-together [--name NAME --controller-options=...]
+                                         the three apps at once: without a limit (long/together-none/), or with the
+                                         controller if --name is given (long/together-NAME/)
 Limits are in % of the app's peak memory, the highest memory_peak of its reference runs. The zone of an app is 5
 limits where it goes from about 1.2x to 5x slower than its references; its light, middle and strong limits are the
 2nd, 3rd and 4th. Its curve adds the limits above its zone, where it runs at about full speed (99 %, then every 5 %), and limits below
 it, where it collapses.
 Its zswap budget is 30 % of its limit, except in sensitivity. Each configuration runs 3 times (rounds).
 A run still going after 10x the duration of its reference is stopped (run.csv: timed_out).
-Results in results/campaign/<phase>/<run>/ (controlled: results/campaign/controlled[-<name>]/<run>/); a run already
-done (its run.csv exists) is skipped.
+Results in results/campaign/<phase>/<run>/ (long phases: see above); a run already done (its run.csv exists) is
+skipped.
 """
 import argparse
 import csv
@@ -40,6 +46,14 @@ ROUNDS = 3
 BUDGET = 30             # zswap budget, % of the memory limit
 THREADS = 4             # thread count of the curve and the sensitivity
 CUT = 10                # a run is stopped after CUT x the duration of its reference
+LONG = "long/"          # results subfolder of the long phases
+LONG_BUDGET = 10        # zswap budget of the long phases, % of the memory limit (sensitivity: 10 % beat 30 and 60 %)
+# Length of the long runs, about 4 min each at full speed (5M requests, 15 rounds and 5 trials took 11 to 16 s)
+LONG_ENV = {"memcached": ["MC_REQUESTS=100000000"], "duckdb": ["DUCK_ROUNDS=300"], "gap": []}
+LONG_GAP_TRIALS = 60
+# Fixed limits of the long-fixed phase (% of peak): around each app's knee in the curve phase
+LONG_LIMITS = {"memcached": [70, 60, 55, 50], "duckdb": [85, 75, 70, 65], "gap": [99.5, 98]}
+GAP = f"{HOME}/workloads/gapbs/pr -f {GRAPH} -n "  # + number of trials
 
 # For each application: its thread counts, the environment variable that sets them, the command that runs it, its
 # performance in its log (workload_performance) with whether higher is better, and the memory limits (% of its peak
@@ -51,7 +65,7 @@ APPS = {
     "memcached": {"threads": [1, 2, 4], "env": "MC_THREADS", "command": "workloads/memcached.sh",
                   "perf": ("ops_per_s", True),
                   "above": [99, 95, 90, 85, 80, 75, 70, 65, 60], "zone": [55, 52.5, 50, 47.5, 45], "below": [40, 35]},
-    "gap": {"threads": [1, 4, 8], "env": "OMP_NUM_THREADS", "command": f"{HOME}/workloads/gapbs/pr -f {GRAPH} -n 5",
+    "gap": {"threads": [1, 4, 8], "env": "OMP_NUM_THREADS", "command": GAP + "5",
             "perf": ("trial_s", False), "above": [], "zone": [99.5, 99, 98, 96, 94], "below": [92, 90]},
     "duckdb": {"threads": [1, 4, 8], "env": "DUCK_THREADS",
                "command": f"{HOME}/workloads/duckdb-venv/bin/python workloads/duckdb_tpch.py",
@@ -69,9 +83,15 @@ def row(folder, app):
         return next(r for r in csv.DictReader(file) if r["name"] == app)
 
 
-def references(app, threads=None):
-    """The reference runs of app (at threads, or at every thread count): [(folder, run.csv row)]."""
-    pattern = f"ref/{app}-t{threads or '*'}-r*"
+def command_of(app, long):
+    """The command of app; the long phases run GAP for LONG_GAP_TRIALS trials."""
+    return GAP + str(LONG_GAP_TRIALS) if long and app == "gap" else APPS[app]["command"]
+
+
+def references(app, threads=None, base=""):
+    """The reference runs of app (at threads, or at every thread count) under base (LONG for the long phases):
+    [(folder, run.csv row)]."""
+    pattern = f"{base}ref/{app}-t{threads or '*'}-r*"
     runs = [(f, row(f, app)) for f in (Path(p).relative_to(RESULTS) for p in sorted(glob.glob(str(RESULTS / pattern))))]
     runs = [(f, r) for f, r in runs if r]
     if not runs:
@@ -79,14 +99,14 @@ def references(app, threads=None):
     return runs
 
 
-def peak_memory(app):
+def peak_memory(app, base=""):
     """The highest memory_peak (bytes) among the reference runs of app."""
-    return max(int(r["memory_peak"]) for _, r in references(app))
+    return max(int(r["memory_peak"]) for _, r in references(app, base=base))
 
 
-def reference_duration(app, threads):
+def reference_duration(app, threads, base=""):
     """The median duration (s) of the reference runs of app at threads."""
-    return statistics.median(float(r["end"]) - float(r["start"]) for _, r in references(app, threads))
+    return statistics.median(float(r["end"]) - float(r["start"]) for _, r in references(app, threads, base))
 
 
 def performance(folder, app):
@@ -97,19 +117,19 @@ def performance(folder, app):
     return workload_performance(RESULTS / folder / f"{app}.log").get(APPS[app]["perf"][0])
 
 
-def slowdown(folder, app, threads):
+def slowdown(folder, app, threads, base=""):
     """How many times slower app is in folder than in its reference runs at threads (inf if it was stopped)."""
     p = performance(folder, app)
     if p is None:
         return float("inf")
-    base = statistics.median(performance(f, app) for f, _ in references(app, threads))
-    return base / p if APPS[app]["perf"][1] else p / base
+    ref = statistics.median(performance(f, app) for f, _ in references(app, threads, base))
+    return ref / p if APPS[app]["perf"][1] else p / ref
 
 
-def limits(app, limit, budget):
+def limits(app, limit, budget, base=""):
     """(memory.max, memory.zswap.max) of app as strings: limit % of its peak memory ("max" if limit is None), and a
     zswap budget of budget % of that limit (of the peak memory without a limit)."""
-    peak = peak_memory(app)
+    peak = peak_memory(app, base)
     if limit is None:
         return "max", str(peak * budget // 100)
     memory_max = int(peak * limit / 100)  # limit can be a half percent
@@ -118,7 +138,7 @@ def limits(app, limit, budget):
 
 def runs(phase, name=None):
     """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)].
-    name: the controller variant (phase controlled only)."""
+    name: the controller variant (long-controlled, long-together)."""
     zones = {app: APPS[app]["zone"] for app in APPS}
     plan = []
     for r in range(1, ROUNDS + 1):
@@ -153,34 +173,46 @@ def runs(phase, name=None):
                     plan.append((f"together/t{t}-{name}-r{r}",
                                  [(app, t, *limits(app, None if k is None else zones[app][k], BUDGET)) for app in APPS],
                                  CUT * max(reference_duration(app, t) for app in APPS)))
-        elif phase == "controlled":
-            top = f"controlled-{name}" if name else "controlled"
+        elif phase == "long-ref":
             for app in APPS:
-                for t in APPS[app]["threads"]:
-                    plan.append((f"{top}/{app}-t{t}-b{BUDGET}-r{r}", [(app, t, *limits(app, None, BUDGET))],
-                                 CUT * reference_duration(app, t)))
-            for t in (1, 4):
-                plan.append((f"{top}/t{t}-r{r}", [(app, t, *limits(app, None, BUDGET)) for app in APPS],
-                             CUT * max(reference_duration(app, t) for app in APPS)))
+                plan.append((f"{LONG}ref/{app}-t{THREADS}-r{r}", [(app, THREADS, "max", "max")], None))
+        elif phase == "long-fixed":
+            for app in APPS:
+                for limit in LONG_LIMITS[app]:
+                    plan.append((f"{LONG}fixed/{app}-t{THREADS}-l{limit}-r{r}",
+                                 [(app, THREADS, *limits(app, limit, LONG_BUDGET, LONG))],
+                                 CUT * reference_duration(app, THREADS, LONG)))
+        elif phase == "long-controlled":
+            # No memory.max; the zswap budget is 10 % of the peak until the controller sets it
+            for app in APPS:
+                plan.append((f"{LONG}controlled-{name}/{app}-t{THREADS}-r{r}",
+                             [(app, THREADS, *limits(app, None, LONG_BUDGET, LONG))],
+                             CUT * reference_duration(app, THREADS, LONG)))
+        elif phase == "long-together":
+            plan.append((f"{LONG}together-{name or 'none'}/t{THREADS}-r{r}",
+                         [(app, THREADS, *limits(app, None, LONG_BUDGET, LONG)) for app in APPS],
+                         CUT * max(reference_duration(app, THREADS, LONG) for app in APPS)))
     return plan
 
 
-def run(folder, apps, timeout, controller=None):
+def run(folder, apps, timeout, controller=None, long=False):
     """One run of run_apps.py, as root, with all the given applications at once; each one's thread count is passed
     in its own environment variable.
-    controller: options of controller.py to run it during the run, None to run without it."""
+    controller: options of controller.py to run it during the run, None to run without it.
+    long: the run length of the long phases (LONG_ENV, LONG_GAP_TRIALS)."""
     if any(app == "gap" for app, *_ in apps):
         # Read the graph outside GAP's cgroup, so that its file cache is not charged to GAP
         subprocess.run(["cat", str(GRAPH)], stdout=subprocess.DEVNULL, check=True)
-    command = ["sudo", "env", *[f"{APPS[app]['env']}={t}" for app, t, *_ in apps],
+    lengths = [v for app, *_ in apps for v in LONG_ENV[app]] if long else []
+    command = ["sudo", "env", *[f"{APPS[app]['env']}={t}" for app, t, *_ in apps], *lengths,
                sys.executable, "run_apps.py", f"{RESULTS.name}/{folder}"]
     if timeout:
         command += ["--timeout", f"{timeout:.0f}"]
     if controller is not None:
-        # The applications of a run all have the same thread count, which the controller needs for its estimate
-        command.append(f"--controller=--threads {apps[0][1]} {controller}")
+        # The controller's zswap budget is the one of the long phases (the options given can still change it)
+        command.append(f"--controller=--zswap-ratio {LONG_BUDGET / 100:g} {controller}")
     for app, t, memory_max, zswap_max in apps:
-        command += ["--app", app, APPS[app]["command"], memory_max, zswap_max]
+        command += ["--app", app, command_of(app, long), memory_max, zswap_max]
     subprocess.run(command, cwd=EXPERIMENTS, check=True)
 
 
@@ -190,17 +222,18 @@ def mb(value):
 
 def main():
     parser = argparse.ArgumentParser(description="Run one phase of the campaign.")
-    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together", "controlled"])
-    parser.add_argument("--controller-options", default="", help="options of controller.py (phase controlled)")
+    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together",
+                                          "long-ref", "long-fixed", "long-controlled", "long-together"])
+    parser.add_argument("--controller-options", default="", help="options of controller.py (long-controlled, long-together)")
     parser.add_argument("--name", help="name of the controller variant, added to the results folder")
     parser.add_argument("--dry-run", action="store_true", help="print the runs without starting them")
     args = parser.parse_args()
 
-    controlled = args.phase == "controlled"
-    if (args.controller_options or args.name) and not controlled:
-        parser.error("--controller-options and --name are for the controlled phase")
-    if args.controller_options and not args.name:
-        parser.error("give --name with --controller-options, to keep these results apart")
+    if (args.controller_options or args.name) and args.phase not in ("long-controlled", "long-together"):
+        parser.error("--controller-options and --name are for the long-controlled and long-together phases")
+    if (args.controller_options or args.phase == "long-controlled") and not args.name:
+        parser.error("give --name for a controller run, to keep its results apart")
+    controlled = args.name is not None  # long-together without --name: no controller
     plan = runs(args.phase, args.name)
     todo = [p for p in plan if not (RESULTS / p[0] / "run.csv").exists()]
     print(f"{args.phase}: {len(plan)} runs, {len(plan) - len(todo)} already done", flush=True)
@@ -209,7 +242,7 @@ def main():
                                                           for app, t, m, z in apps)
               + (f", stopped after {timeout:.0f} s" if timeout else ""), flush=True)
         if not args.dry_run:
-            run(folder, apps, timeout, args.controller_options if controlled else None)
+            run(folder, apps, timeout, args.controller_options if controlled else None, args.phase.startswith("long-"))
 
 
 if __name__ == "__main__":
