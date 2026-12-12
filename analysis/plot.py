@@ -1,20 +1,22 @@
 """Figures of the workload analysis (workload_analysis.ipynb)."""
 import matplotlib.pyplot as plt
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, MultipleLocator
 import pandas as pd
 
-# One color and one marker per workload. The colors are the first three of a categorical palette checked for colour
-# blindness; two of them have a low contrast on white, so each line also gets a direct label and its own marker.
-COLORS = {"memcached": "#257de0", "gap": "#f47230", "duckdb": "#00b894"}
+# One color and one marker per workload. The colors are Paul Tol's high-contrast palette, which colorblind readers can
+# tell apart and which stays distinct in grayscale. Its yellow has a low contrast on white, so each line also gets a
+# direct label and its own marker, and the yellow goes to duckdb, whose min-max band is too thin to show anyway.
+COLORS = {"memcached": "#004488", "gap": "#BB5566", "duckdb": "#DDAA33"}
 MARKERS = {"memcached": "o", "gap": "s", "duckdb": "^"}
 
 # Sizes of the lines, markers and grid of the notebook figures. save_for_report draws the same figures with the smaller
-# sizes of REPORT, at the width of a column or of the page of the report (inches).
+# sizes of REPORT, at the width of a column or of the page of the report (inches), and in STIX, the Times-like font
+# that comes with matplotlib, to match the text of the report.
 plt.rcParams.update({"lines.linewidth": 2, "lines.markersize": 6, "lines.markeredgewidth": 1.5, "grid.color": "#e5e5e5",
                      "grid.linewidth": 1})
 REPORT = {"font.size": 7, "lines.linewidth": 1.2, "lines.markersize": 3.5, "lines.markeredgewidth": 0.8,
           "grid.linewidth": 0.5, "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
-          "pdf.fonttype": 42}
+          "pdf.fonttype": 42, "font.family": "serif", "font.serif": ["STIXGeneral"], "mathtext.fontset": "stix"}
 COLUMN, PAGE = 3.33, 7.0
 
 
@@ -42,7 +44,7 @@ def plot_slowdown_curve(curve):
         for app, color in COLORS.items():
             c = curve[curve["app"] == app]
             ax.fill_between(c["limit"], c["min"], c["max"], color=color, alpha=0.12, linewidth=0)
-            ax.plot(c["limit"], c["median"], color=color, marker=MARKERS[app], markeredgecolor="white")
+            ax.plot(c["limit"], c["median"], color=color, marker=MARKERS[app])
             for limit in c.loc[c["median"].isna(), "limit"]:
                 ax.plot(limit, 6.3, marker="x", color=color, markersize=1.3 * plt.rcParams["lines.markersize"],
                         markeredgewidth=plt.rcParams["lines.linewidth"])
@@ -71,7 +73,7 @@ def plot_savings(curve):
     fig, ax = plt.subplots(figsize=(7, 4.2))
     for app, color in COLORS.items():
         c = curve[(curve["app"] == app) & curve["median"].notna()].sort_values("saved")
-        ax.plot(c["saved"], c["median"], color=color, marker=MARKERS[app], markeredgecolor="white")
+        ax.plot(c["saved"], c["median"], color=color, marker=MARKERS[app])
         last = c.iloc[-1]  # the name of the workload at the end of its line
         ax.annotate(app, (last["saved"], last["median"]), xytext=(6, 0), textcoords="offset points",
                     va="center", fontsize="small", color="#191919")
@@ -96,10 +98,11 @@ def plot_latency(hist):
         for app, color in COLORS.items():
             buckets = hist[(hist["app"] == app) & (hist["operation"] == operation)].groupby("min_ns")["count"].sum()
             ax.plot(buckets.index / 1000, 100 * buckets / buckets.sum(), color=color, marker=MARKERS[app],
-                    markeredgecolor="white", label=app)
+                    label=app)
         ax.set_xscale("log", base=2)
         ax.set_xlim(0.2, 70)
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+        ax.yaxis.set_major_locator(MultipleLocator(25))
         ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
@@ -116,18 +119,21 @@ def plot_signals(signals):
     """Plot the slowdown against PSI, the time in zswap operations and the pages brought back from zswap or the swap
     disk (signals: one row per workload and limit, with slowdown, psi_pct, zswap_pct and back_k). One panel per measure,
     one line per workload, from its highest limit to its lowest. Return the figure."""
-    measures = [("psi_pct", "PSI some (% of the time)"), ("zswap_pct", "Time in zswap operations (% of thread time)"),
-                ("back_k", "Pages brought back (thousand/s)")]
+    measures = [("psi_pct", "PSI some\n(% of the time)"), ("zswap_pct", "Time compressing and decompressing\n(% of thread time)"),
+                ("back_k", "Pages brought back\n(thousand/s)")]
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.9), sharey=True)
     for ax, (column, label) in zip(axes, measures):
         for app, color in COLORS.items():
             s = signals[signals["app"] == app].sort_values("limit", ascending=False)
-            ax.plot(s[column], s["slowdown"], color=color, marker=MARKERS[app], markeredgecolor="white",
+            ax.plot(s[column], s["slowdown"], color=color, marker=MARKERS[app],
                     label=app)
         ax.grid(True)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
-        ax.set_xlabel(label)
+        ax.yaxis.set_major_locator(MultipleLocator(1))
+        # An explicit line spacing: by default, matplotlib 3.11 spaces the lines of a label by the line height of the
+        # font, which is large in STIX.
+        ax.set_xlabel(label, linespacing=1.0)
     axes[0].set_ylabel("Slowdown (x)")
     axes[0].legend(frameon=False)
     fig.suptitle("Slowdown against what the kernel and the trace measure, each workload alone at 4 threads")
