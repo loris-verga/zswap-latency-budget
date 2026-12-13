@@ -11,7 +11,9 @@
 #                           5 %, plus the three apps together at 10 % (~3 h); the runs already done are skipped
 #   bash final.sh backoff  the final controller (13 Dec): 6 % step, and the pause doubles after each pause in a row
 #                           (60, 120, 240 s; GAP probed every ~65 s and every probe failed). 3 rounds at targets 10,
-#                           25 and 5 %, together at 10 %, skewed at 10 % (~2 h 30)
+#                           25 and 5 %, together at 10 %, skewed at 10 %, and the held-out app phased (its reference,
+#                           3 rounds with the backoff, 1 round without: does it lower again after a full-scan phase?)
+#                           (~2 h 45)
 # The modes check and full are the runs of 12 Dec (no doubling: --max-pause 60).
 # One phase after the other. To stop between two runs, create the file STOP here.
 # Run on the server from experiments/, as root with your HOME, in tmux:
@@ -39,6 +41,10 @@ elif [ "$1" = backoff ]; then
     phase long-controlled --name backoff-t10 --controller-options="--target 0.10 $B"
     phase long-together   --name backoff-t10 --controller-options="--target 0.10 $B"
     phase long-controlled --name backoff-t10 --apps skewed --rounds 1 --controller-options="--target 0.10 $B"
+    phase long-ref --apps phased --rounds 1
+    phase long-controlled --name backoff-t10 --apps phased --controller-options="--target 0.10 $B"
+    phase long-controlled --name step6-t10 --apps phased --rounds 1 \
+        --controller-options="--target 0.10 --k 2.2 --pause 60 --max-pause 60 --step 0.06"
     phase long-controlled --name backoff-t25 --controller-options="--target 0.25 $B"
     phase long-controlled --name backoff-t5  --controller-options="--target 0.05 $B"
 else

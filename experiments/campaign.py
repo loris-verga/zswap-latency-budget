@@ -56,7 +56,7 @@ LONG = "long/"          # results subfolder of the long phases
 LONG_BUDGET = 10        # zswap budget of the long phases, % of the memory limit (sensitivity: 10 % beat 30 and 60 %)
 # Length of the long runs, about 4 min each at full speed (5M requests, 15 rounds and 5 trials took 11 to 16 s)
 LONG_ENV = {"memcached": ["MC_REQUESTS=100000000"], "duckdb": ["DUCK_ROUNDS=300"], "gap": [],
-            "skewed": ["SKEW_TOUCHES=1200000000"]}  # skewed: length not measured on the server yet, see its ref
+            "skewed": ["SKEW_TOUCHES=1200000000"], "phased": []}  # skewed: 8 min 38 s on the server
 LONG_GAP_TRIALS = 60
 # Fixed limits of the long-fixed phase (% of peak): around each app's knee in the curve phase; memcached 45-35 and
 # DuckDB 67.5 added after the first night (memcached was still at 1.0-1.1x at 50 %, DuckDB went from 1.04x to 1.53x
@@ -85,10 +85,12 @@ APPS = {
 }
 
 
-# Held-out app of the long phases (--apps skewed in long-ref and long-controlled): never used to fit the controller's
-# k, so its controlled runs test k on an app the fit has not seen. Synthetic, single-threaded, fixed work (its
-# duration in run.csv is its performance), 1 GB of 4:1 compressible pages with a hot 20 %.
-HELDOUT = {"skewed": {"threads": 1, "env": None, "command": "workloads/skewed_application.py"}}
+# Held-out apps of the long phases (--apps skewed or phased in long-ref and long-controlled): never used to fit the
+# controller's k, so their controlled runs test k on apps the fit has not seen. Synthetic, single-threaded, fixed work
+# (the duration in run.csv is the performance), 1 GB of 4:1 compressible pages. skewed: a hot 20 % for the whole run;
+# phased: four phases (growth, hot 20 %, full scans, another hot 20 %), the only app whose memory use changes.
+HELDOUT = {"skewed": {"threads": 1, "env": None, "command": "workloads/skewed_application.py"},
+           "phased": {"threads": 1, "env": None, "command": "workloads/phased_application.py"}}
 
 
 def threads_of(app, threads=THREADS):
@@ -258,7 +260,7 @@ def main():
                         help=f"thread count of the three apps in long-ref and long-controlled (default {THREADS}); "
                              "another count tests the controller's k outside the conditions it was fitted on")
     parser.add_argument("--apps", help="apps of long-ref and long-controlled, in order, separated by commas "
-                                       "(default: the three apps; also: skewed, the held-out app)")
+                                       "(default: the three apps; also: skewed, phased, the held-out apps)")
     parser.add_argument("--dry-run", action="store_true", help="print the runs without starting them")
     args = parser.parse_args()
     only = args.apps.split(",") if args.apps else None
