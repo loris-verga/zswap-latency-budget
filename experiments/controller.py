@@ -20,10 +20,11 @@ Then, every period, for each cgroup:
     in force, not from the usage (while memory.high is "max": a lowering starts from memory.current, and there is
     nothing to raise)
   - after a decision at x >= 2, no lowering during the pause: the last lowering took too much, so the next waits.
-    The pause doubles at each such decision in a row (60, 120, 240 s), up to --max-pause; three lowerings in a row
-    (18 s below the target after lowering) bring it back to --pause. An app with no cold memory (GAP: its x jumps
-    over 2 at most two decisions after a lowering) then pays for fewer and fewer failed probes; one that has some
-    (memcached, DuckDB) keeps the short pause
+    A failed probe is the first x >= 2 within the two decisions after a lowering (GAP: its x jumps over 2 at most two
+    decisions after a lowering). Each failed probe doubles the pause (60, 120, 240 s), up to --max-pause; any other
+    x >= 2 (e.g. an app that grows) gets the short pause and leaves the count alone; three lowerings in a row
+    (18 s below the target) reset the count. An app with no cold memory then pays for fewer and fewer probes; one
+    that has some (memcached, DuckDB) or that grows (phased) keeps the short pause
   - memory.zswap.max = zswap_ratio x memory.high
 memory.max is never touched. memory.high and memory.zswap.max get their initial values back when the controller
 stops (SIGINT, SIGTERM or SIGHUP; not after SIGKILL).
@@ -64,7 +65,7 @@ def parse_args():
     p.add_argument("--pause", type=float, default=60.0,
                    help="seconds without lowering after a decision at twice the target or more (default 60)")
     p.add_argument("--max-pause", type=float, default=240.0,
-                   help="the pause doubles at each pause in a row, up to this (default 240; "
+                   help="the pause doubles at each failed probe in a row, up to this (default 240; "
                         "--max-pause 60 = no doubling, as the runs of 12 Dec)")
     p.add_argument("--zswap-ratio", type=float, default=0.10, help="memory.zswap.max / memory.high (default 0.10)")
     p.add_argument("--warmup", type=float, default=10.0, help="seconds without decision at the start (default 10)")
@@ -126,7 +127,7 @@ def tick(path, states, writer, args):
         state = states.get(path)
         if state is None:  # first reading: only a reference
             states[path] = {"now": now, "when": when, "start": when, "pause_until": 0.0,
-                             "lowers": 0, "pauses": 0,
+                             "lowers": 0, "failed": 0, "since_lower": None,
                             "initial": (high, read_limit(path, "memory.zswap.max"))}
             return
         old, dt = state["now"], when - state["when"]
@@ -141,14 +142,23 @@ def tick(path, states, writer, args):
         if when - state["start"] < args.warmup:
             action = "warmup"
         else:
+            if state["since_lower"] is not None:
+                state["since_lower"] += 1  # decisions since the last lowering, this one included
             high, action = decide(x, now["memory_current"], high, args.step, when < state["pause_until"])
             state["lowers"] = state["lowers"] + 1 if action == "lower" else 0  # lowerings in a row
             if state["lowers"] >= 3:
-                state["pauses"] = 0  # the lowerings hold: back to the short pause
+                state["failed"] = 0  # the lowerings hold: back to the short pause
             if x >= 2:
-                state["pauses"] += 1  # pauses in a row, without three lowerings in between
-                pause = min(args.pause * 2 ** (state["pauses"] - 1), args.max_pause)
-                state["pause_until"] = when + pause
+                if state["since_lower"] in (1, 2):  # a failed probe: the pause doubles
+                    state["failed"] += 1
+                    pause = min(args.pause * 2 ** (state["failed"] - 1), args.max_pause)
+                    state["since_lower"] = None  # one lowering, one probe
+                else:  # pressure that no lowering caused (growth): the short pause
+                    pause = args.pause
+                state["pause_until"] = max(state["pause_until"], when + pause)  # never shortens a pause
+                pause = state["pause_until"] - when  # the pause in force, for the log
+            if action == "lower":
+                state["since_lower"] = 0
             if action != "hold" and not args.dry_run:
                 write_limit(path, "memory.high", high)  # lowering it reclaims right away
                 write_limit(path, "memory.zswap.max", int(args.zswap_ratio * high))

@@ -14,7 +14,13 @@
 #                           25 and 5 %, together at 10 %, skewed at 10 %, and the held-out app phased (its reference,
 #                           3 rounds with the backoff, 1 round without: does it lower again after a full-scan phase?)
 #                           (~2 h 45)
-# The modes check and full are the runs of 12 Dec (no doubling: --max-pause 60).
+#   bash final.sh probe    the final controller with the backoff fix (13 Dec night): the pause doubles only after a
+#                           failed probe (x >= 2 within two decisions of a lowering), not after the pressure of an app
+#                           that grows (phased stayed paused). Two full sets, step 6 % (probe6) then 12 % (probe12:
+#                           only 3 and 6 % were tried; 12 % also raises twice as fast, phased's growth ran 2.8x
+#                           slower): phased, 3 apps at 10 %, together, skewed, 25 % and 5 % (~5 h 30)
+# The modes check and full are the runs of 12 Dec (no doubling: --max-pause 60); the mode backoff (13 Dec) doubled
+# the pause after any x >= 2, the code no longer does that.
 # One phase after the other. To stop between two runs, create the file STOP here.
 # Run on the server from experiments/, as root with your HOME, in tmux:
 #   tmux new -s final 'sudo HOME=$HOME bash final.sh check 2>&1 | tee -a ../results/final.log'
@@ -47,6 +53,17 @@ elif [ "$1" = backoff ]; then
         --controller-options="--target 0.10 --k 2.2 --pause 60 --max-pause 60 --step 0.06"
     phase long-controlled --name backoff-t25 --controller-options="--target 0.25 $B"
     phase long-controlled --name backoff-t5  --controller-options="--target 0.05 $B"
+elif [ "$1" = probe ]; then
+    for step in 0.06 0.12; do
+        name=probe${step#0.}; name=${name/probe0/probe}  # probe6, probe12
+        P="--k 2.2 --pause 60 --max-pause 240 --step $step"
+        phase long-controlled --name "$name-t10" --apps phased --controller-options="--target 0.10 $P"
+        phase long-controlled --name "$name-t10" --controller-options="--target 0.10 $P"
+        phase long-together   --name "$name-t10" --controller-options="--target 0.10 $P"
+        phase long-controlled --name "$name-t10" --apps skewed --rounds 1 --controller-options="--target 0.10 $P"
+        phase long-controlled --name "$name-t25" --controller-options="--target 0.25 $P"
+        phase long-controlled --name "$name-t5"  --controller-options="--target 0.05 $P"
+    done
 else
     STEP=${STEP:-0.03}
     if [ "$STEP" = 0.03 ]; then NAME=final; else NAME=step${STEP#0.0}; fi
