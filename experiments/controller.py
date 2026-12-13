@@ -19,7 +19,11 @@ Then, every period, for each cgroup:
     x = 0 lowers it by one step, x = 1 keeps it, x = 2 undoes one lowering exactly. The move starts from the limit
     in force, not from the usage (while memory.high is "max": a lowering starts from memory.current, and there is
     nothing to raise)
-  - after a decision at x >= 2, no lowering during the pause: the last lowering took too much, so the next waits
+  - after a decision at x >= 2, no lowering during the pause: the last lowering took too much, so the next waits.
+    The pause doubles at each such decision in a row (60, 120, 240 s), up to --max-pause; three lowerings in a row
+    (18 s below the target after lowering) bring it back to --pause. An app with no cold memory (GAP: its x jumps
+    over 2 at most two decisions after a lowering) then pays for fewer and fewer failed probes; one that has some
+    (memcached, DuckDB) keeps the short pause
   - memory.zswap.max = zswap_ratio x memory.high
 memory.max is never touched. memory.high and memory.zswap.max get their initial values back when the controller
 stops (SIGINT, SIGTERM or SIGHUP; not after SIGKILL).
@@ -39,7 +43,7 @@ from zswap_metrics import read_cgroup
 MB = 2**20
 FLOOR = 64 * MB  # memory.high never goes below this (safety bound)
 GONE = (errno.ENOENT, errno.ENODEV)  # the cgroup does not exist (yet, or any more)
-FIELDS = ["t", "name", "action", "x", "psi_pct", "threshold_pct", "memory_current", "high", "zswap_max",
+FIELDS = ["t", "name", "action", "pause_s", "x", "psi_pct", "threshold_pct", "memory_current", "high", "zswap_max",
           "zswap", "zswapped", "zswpin_s", "pswpin_s", "io_pct"]
 
 
@@ -59,14 +63,19 @@ def parse_args():
                         "fitted on the long runs)")
     p.add_argument("--pause", type=float, default=60.0,
                    help="seconds without lowering after a decision at twice the target or more (default 60)")
+    p.add_argument("--max-pause", type=float, default=240.0,
+                   help="the pause doubles at each pause in a row, up to this (default 240; "
+                        "--max-pause 60 = no doubling, as the runs of 12 Dec)")
     p.add_argument("--zswap-ratio", type=float, default=0.10, help="memory.zswap.max / memory.high (default 0.10)")
     p.add_argument("--warmup", type=float, default=10.0, help="seconds without decision at the start (default 10)")
     p.add_argument("--log", type=Path, default=Path("controller.csv"))
     p.add_argument("--dry-run", action="store_true", help="log the decisions without applying them")
     args = p.parse_args()
     if not (args.target > 0 and all(k > 0 for k in args.k.values()) and args.period > 0 and 0 < args.step < 1
-            and 0 <= args.zswap_ratio <= 1 and args.warmup >= 0 and args.pause >= 0 and args.page_cost_us > 0):
-        p.error("need target, k, period, page-cost-us > 0; 0 < step < 1; 0 <= zswap-ratio <= 1; warmup, pause >= 0")
+            and 0 <= args.zswap_ratio <= 1 and args.warmup >= 0 and 0 <= args.pause <= args.max_pause
+            and args.page_cost_us > 0):
+        p.error("need target, k, period, page-cost-us > 0; 0 < step < 1; 0 <= zswap-ratio <= 1; warmup >= 0; "
+                "0 <= pause <= max-pause")
     args.pages_target = args.target / (args.page_cost_us * 1e-6)  # pages brought back per second at the target
     # The PSI target of each cgroup, by its folder name. Names in --k that are not watched are ignored, so the same
     # options serve every app of a campaign phase.
@@ -117,6 +126,7 @@ def tick(path, states, writer, args):
         state = states.get(path)
         if state is None:  # first reading: only a reference
             states[path] = {"now": now, "when": when, "start": when, "pause_until": 0.0,
+                             "lowers": 0, "pauses": 0,
                             "initial": (high, read_limit(path, "memory.zswap.max"))}
             return
         old, dt = state["now"], when - state["when"]
@@ -124,6 +134,7 @@ def tick(path, states, writer, args):
         p = (now["psi_some_us"] - old["psi_some_us"]) / (dt * 1e6)
         threshold = args.threshold[path.name]
         x = p / threshold
+        pause = 0  # the pause started by this decision, for the log
         if args.signal == "both":
             pages = (now["zswpin"] - old["zswpin"] + now["pswpin"] - old["pswpin"]) / dt
             x = max(x, pages / args.pages_target)
@@ -131,8 +142,13 @@ def tick(path, states, writer, args):
             action = "warmup"
         else:
             high, action = decide(x, now["memory_current"], high, args.step, when < state["pause_until"])
+            state["lowers"] = state["lowers"] + 1 if action == "lower" else 0  # lowerings in a row
+            if state["lowers"] >= 3:
+                state["pauses"] = 0  # the lowerings hold: back to the short pause
             if x >= 2:
-                state["pause_until"] = when + args.pause
+                state["pauses"] += 1  # pauses in a row, without three lowerings in between
+                pause = min(args.pause * 2 ** (state["pauses"] - 1), args.max_pause)
+                state["pause_until"] = when + pause
             if action != "hold" and not args.dry_run:
                 write_limit(path, "memory.high", high)  # lowering it reclaims right away
                 write_limit(path, "memory.zswap.max", int(args.zswap_ratio * high))
@@ -144,7 +160,8 @@ def tick(path, states, writer, args):
         return
 
     writer.writerow({
-        "t": f"{when:.3f}", "name": path.name, "action": action, "x": f"{x:.2f}", "psi_pct": f"{100 * p:.2f}",
+        "t": f"{when:.3f}", "name": path.name, "action": action, "pause_s": f"{pause:.0f}" if pause else "",
+        "x": f"{x:.2f}", "psi_pct": f"{100 * p:.2f}",
         "threshold_pct": f"{100 * threshold:.2f}", "memory_current": now["memory_current"],
         "high": "max" if high is None else high, "zswap_max": "max" if zswap_max is None else zswap_max,
         "zswap": now["zswap"], "zswapped": now["zswapped"],

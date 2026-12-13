@@ -9,11 +9,15 @@
 #                           5. 2 threads   DuckDB at 2 threads (k was fitted at 4): its reference, then final
 #   STEP=0.06 bash final.sh   the full evaluation of the chosen step (default 0.03): 3 rounds at targets 10, 25 and
 #                           5 %, plus the three apps together at 10 % (~3 h); the runs already done are skipped
+#   bash final.sh backoff  the final controller (13 Dec): 6 % step, and the pause doubles after each pause in a row
+#                           (60, 120, 240 s; GAP probed every ~65 s and every probe failed). 3 rounds at targets 10,
+#                           25 and 5 %, together at 10 %, skewed at 10 % (~2 h 30)
+# The modes check and full are the runs of 12 Dec (no doubling: --max-pause 60).
 # One phase after the other. To stop between two runs, create the file STOP here.
 # Run on the server from experiments/, as root with your HOME, in tmux:
 #   tmux new -s final 'sudo HOME=$HOME bash final.sh check 2>&1 | tee -a ../results/final.log'
 cd "$(dirname "$0")"
-K="--k 2.2 --pause 60"
+K="--k 2.2 --pause 60 --max-pause 60"
 
 phase() {
     if [ -e STOP ]; then echo "=== $(date '+%F %T') STOP exists, not started: campaign.py $*"; return; fi
@@ -30,6 +34,13 @@ if [ "$1" = check ]; then
     phase long-ref --apps duckdb --threads 2 --rounds 1
     phase long-controlled --name final-t10 --apps duckdb --threads 2 --rounds 1 \
         --controller-options="--target 0.10 $K --step 0.03"
+elif [ "$1" = backoff ]; then
+    B="--k 2.2 --pause 60 --max-pause 240 --step 0.06"
+    phase long-controlled --name backoff-t10 --controller-options="--target 0.10 $B"
+    phase long-together   --name backoff-t10 --controller-options="--target 0.10 $B"
+    phase long-controlled --name backoff-t10 --apps skewed --rounds 1 --controller-options="--target 0.10 $B"
+    phase long-controlled --name backoff-t25 --controller-options="--target 0.25 $B"
+    phase long-controlled --name backoff-t5  --controller-options="--target 0.05 $B"
 else
     STEP=${STEP:-0.03}
     if [ "$STEP" = 0.03 ]; then NAME=final; else NAME=step${STEP#0.0}; fi
