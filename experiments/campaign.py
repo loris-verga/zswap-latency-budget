@@ -8,6 +8,8 @@ the other; --dry-run prints the runs.
     python3 campaign.py sensitivity  each app alone at 4 threads and its middle limit, with zswap budgets of 10 and 60 %
     python3 campaign.py together     the three apps at once, each at its light limit, at its strong limit, or without a
                                      limit, all at 1 thread or all at 4
+    python3 campaign.py overhead     each app alone at 4 threads and its middle limit, with and without the trace,
+                                     5 rounds (the cost of the trace on the real apps)
 Long runs (about 4 min each at full speed, so that controller.py has time to act), 4 threads, zswap budget 10 % of
 the limit, results in results/campaign/long/; the limits are in % of the peak of the long reference runs:
     python3 campaign.py long-ref         each app alone without a limit
@@ -51,6 +53,7 @@ ROUNDS = 3
 STOP = EXPERIMENTS / "STOP"    # if this file exists, a phase stops before its next run
 BUDGET = 30             # zswap budget, % of the memory limit
 THREADS = 4             # thread count of the curve and the sensitivity
+OVERHEAD_ROUNDS = 5     # rounds of the overhead phase: the trace's cost is a few %, close to memcached's noise
 CUT = 10                # a run is stopped after CUT x the duration of its reference
 LONG = "long/"          # results subfolder of the long phases
 LONG_BUDGET = 10        # zswap budget of the long phases, % of the memory limit (sensitivity: 10 % beat 30 and 60 %)
@@ -163,7 +166,8 @@ def limits(app, limit, budget, base=""):
 
 
 def runs(phase, name=None, rounds=ROUNDS, apps=None, threads=THREADS):
-    """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)].
+    """The runs of a phase, in order: [(folder, [(app, threads, memory.max, memory.zswap.max)], timeout or None)],
+    with a 4th item False for a run without the trace (overhead phase).
     name: the controller variant (long-controlled, long-together). rounds: how many rounds. apps: the apps of
     long-controlled, in order (default: all)."""
     zones = {app: APPS[app]["zone"] for app in APPS}
@@ -200,6 +204,16 @@ def runs(phase, name=None, rounds=ROUNDS, apps=None, threads=THREADS):
                     plan.append((f"together/t{t}-{name}-r{r}",
                                  [(app, t, *limits(app, None if k is None else zones[app][k], BUDGET)) for app in APPS],
                                  CUT * max(reference_duration(app, t) for app in APPS)))
+        elif phase == "overhead":
+            # Trace overhead on the real apps: each app at its middle level, traced and untraced runs one after the
+            # other, the order swapped every round so that a drift of the server does not favour one of them
+            for app in APPS:
+                limit = zones[app][2]
+                pair = [True, False] if r % 2 else [False, True]
+                for traced in pair:
+                    plan.append((f"overhead/{app}-t{THREADS}-l{limit}-{'trace' if traced else 'notrace'}-r{r}",
+                                 [(app, THREADS, *limits(app, limit, BUDGET))],
+                                 CUT * reference_duration(app, THREADS), traced))
         elif phase == "long-ref":
             for app in apps or APPS:
                 t = threads_of(app, threads)
@@ -223,11 +237,12 @@ def runs(phase, name=None, rounds=ROUNDS, apps=None, threads=THREADS):
     return plan
 
 
-def run(folder, apps, timeout, controller=None, long=False):
+def run(folder, apps, timeout, controller=None, long=False, traced=True):
     """One run of run_apps.py, as root, with all the given applications at once; each one's thread count is passed
     in its own environment variable.
     controller: options of controller.py to run it during the run, None to run without it.
-    long: the run length of the long phases (LONG_ENV, LONG_GAP_TRIALS)."""
+    long: the run length of the long phases (LONG_ENV, LONG_GAP_TRIALS).
+    traced: False to run without the eBPF trace (and without metrics.csv: run_apps.py --no-trace)."""
     if any(app == "gap" for app, *_ in apps):
         # Read the graph outside GAP's cgroup, so that its file cache is not charged to GAP
         subprocess.run(["cat", str(GRAPH)], stdout=subprocess.DEVNULL, check=True)
@@ -237,6 +252,8 @@ def run(folder, apps, timeout, controller=None, long=False):
                sys.executable, "run_apps.py", f"{RESULTS.name}/{folder}"]
     if timeout:
         command += ["--timeout", f"{timeout:.0f}"]
+    if not traced:
+        command.append("--no-trace")
     if controller is not None:
         # The controller's zswap budget is the one of the long phases (the options given can still change it)
         command.append(f"--controller=--zswap-ratio {LONG_BUDGET / 100:g} {controller}")
@@ -251,11 +268,11 @@ def mb(value):
 
 def main():
     parser = argparse.ArgumentParser(description="Run one phase of the campaign.")
-    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together",
+    parser.add_argument("phase", choices=["ref", "curve", "threads", "sensitivity", "together", "overhead",
                                           "long-ref", "long-fixed", "long-controlled", "long-together"])
     parser.add_argument("--controller-options", default="", help="options of controller.py (long-controlled, long-together)")
     parser.add_argument("--name", help="name of the controller variant, added to the results folder")
-    parser.add_argument("--rounds", type=int, default=ROUNDS, help=f"run only the first rounds (default {ROUNDS})")
+    parser.add_argument("--rounds", type=int, help=f"run only the first rounds (default {ROUNDS}, overhead {OVERHEAD_ROUNDS})")
     parser.add_argument("--threads", type=int, default=THREADS,
                         help=f"thread count of the three apps in long-ref and long-controlled (default {THREADS}); "
                              "another count tests the controller's k outside the conditions it was fitted on")
@@ -269,25 +286,29 @@ def main():
         parser.error(f"--apps is for long-ref and long-controlled, with names among {', '.join(names)}")
     if args.threads != THREADS and args.phase not in ("long-ref", "long-controlled"):
         parser.error("--threads is for long-ref and long-controlled")
-    if not 1 <= args.rounds <= ROUNDS:
-        parser.error(f"--rounds must be between 1 and {ROUNDS}")
+    most = OVERHEAD_ROUNDS if args.phase == "overhead" else ROUNDS
+    rounds = args.rounds if args.rounds is not None else most
+    if not 1 <= rounds <= most:
+        parser.error(f"--rounds must be between 1 and {most}")
 
     if (args.controller_options or args.name) and args.phase not in ("long-controlled", "long-together"):
         parser.error("--controller-options and --name are for the long-controlled and long-together phases")
     if (args.controller_options or args.phase == "long-controlled") and not args.name:
         parser.error("give --name for a controller run, to keep its results apart")
     controlled = args.name is not None  # long-together without --name: no controller
-    plan = runs(args.phase, args.name, args.rounds, only, args.threads)
+    plan = runs(args.phase, args.name, rounds, only, args.threads)
     todo = [p for p in plan if not (RESULTS / p[0] / "run.csv").exists()]
     print(f"{args.phase}: {len(plan)} runs, {len(plan) - len(todo)} already done", flush=True)
-    for i, (folder, apps, timeout) in enumerate(todo, 1):
+    for i, (folder, apps, timeout, *untraced) in enumerate(todo, 1):
+        traced = untraced[0] if untraced else True
         print(f"[{i}/{len(todo)}] {folder}: " + ", ".join(f"{app} {t} threads, memory.max {mb(m)}, zswap {mb(z)}"
                                                           for app, t, m, z in apps)
-              + (f", stopped after {timeout:.0f} s" if timeout else ""), flush=True)
+              + (f", stopped after {timeout:.0f} s" if timeout else "") + ("" if traced else ", no trace"), flush=True)
         if not args.dry_run:
             if STOP.exists():
                 sys.exit(f"{STOP} exists: stopped before {folder}")
-            run(folder, apps, timeout, args.controller_options if controlled else None, args.phase.startswith("long-"))
+            run(folder, apps, timeout, args.controller_options if controlled else None, args.phase.startswith("long-"),
+                traced)
 
 
 if __name__ == "__main__":
