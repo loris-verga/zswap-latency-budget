@@ -1,2 +1,0 @@
-name,memory_max,zswap_max,traced,max_pool_percent,start,end,exit_code,oom_kills,memory_peak,timed_out
-memcached,602714112,180814233,True,20,58716.02531751,58742.274475767,0,0,603635712,False

@@ -1,49 +1,0 @@
-Writing results to stdout
-[RUN #1] Preparing benchmark client...
-[RUN #1] Launching threads now...
-[RUN #1 33%,   1 secs]  1 threads  1 conns:      332112 ops,  332095 (avg:  332095) ops/sec, 336.56MB/sec (avg: 336.56MB/sec),  0.09 (avg:  0.09) msec latency[RUN #1 45%,   2 secs]  1 threads  1 conns:      450464 ops,  118336 (avg:  225211) ops/sec, 119.96MB/sec (avg: 228.26MB/sec),  0.27 (avg:  0.14) msec latency[RUN #1 58%,   3 secs]  1 threads  1 conns:      577008 ops,  126519 (avg:  192312) ops/sec, 128.26MB/sec (avg: 194.92MB/sec),  0.25 (avg:  0.16) msec latency[RUN #1 62%,   4 secs]  1 threads  1 conns:      623920 ops,   46905 (avg:  155960) ops/sec, 47.55MB/sec (avg: 158.08MB/sec),  0.68 (avg:  0.20) msec latency[RUN #1 67%,   5 secs]  1 threads  1 conns:      669056 ops,   45130 (avg:  133794) ops/sec, 45.75MB/sec (avg: 135.61MB/sec),  0.71 (avg:  0.23) msec latency[RUN #1 72%,   6 secs]  1 threads  1 conns:      716848 ops,   47784 (avg:  119459) ops/sec, 48.44MB/sec (avg: 121.08MB/sec),  0.67 (avg:  0.26) msec latency[RUN #1 77%,   7 secs]  1 threads  1 conns:      765520 ops,   48663 (avg:  109344) ops/sec, 49.33MB/sec (avg: 110.83MB/sec),  0.65 (avg:  0.29) msec latency[RUN #1 82%,   8 secs]  1 threads  1 conns:      815968 ops,   50439 (avg:  101981) ops/sec, 51.13MB/sec (avg: 103.37MB/sec),  0.63 (avg:  0.31) msec latency[RUN #1 86%,   9 secs]  1 threads  1 conns:      858448 ops,   42471 (avg:   95368) ops/sec, 43.06MB/sec (avg: 96.67MB/sec),  0.76 (avg:  0.33) msec latency[RUN #1 89%,  10 secs]  1 threads  1 conns:      891936 ops,   33484 (avg:   89180) ops/sec, 33.94MB/sec (avg: 90.40MB/sec),  0.95 (avg:  0.35) msec latency[RUN #1 92%,  11 secs]  1 threads  1 conns:      924288 ops,   32345 (avg:   84013) ops/sec, 32.79MB/sec (avg: 85.16MB/sec),  0.99 (avg:  0.38) msec latency[RUN #1 96%,  12 secs]  1 threads  1 conns:      958240 ops,   33945 (avg:   79841) ops/sec, 34.41MB/sec (avg: 80.93MB/sec),  0.94 (avg:  0.40) msec latency[RUN #1 99%,  13 secs]  1 threads  1 conns:      987184 ops,   28938 (avg:   75925) ops/sec, 29.34MB/sec (avg: 76.96MB/sec),  1.10 (avg:  0.42) msec latency[RUN #1 100%,  13 secs]  0 threads  1 conns:     1000001 ops,   28938 (avg:   74495) ops/sec, 29.34MB/sec (avg: 75.51MB/sec),  1.10 (avg:  0.43) msec latency
-
-
-CPU Utilization Summary
-  Total CPU time:   2.273s  (user 0.983s, sys 1.290s)
-  Wall time:        13.424s
-  Cores used:       0.169   (avg 16.9% across 1 worker threads)
-  Peak utilization: 64.7%
-setting requests to 1000001
-1         Threads
-1         Connections per thread
-1000001   Requests per client
-
-
-ALL STATS
-============================================================================================================================
-Type         Ops/sec     Hits/sec   Misses/sec    Avg. Latency     p50 Latency     p99 Latency   p99.9 Latency       KB/sec 
-----------------------------------------------------------------------------------------------------------------------------
-Sets        74495.31          ---          ---         0.42609         0.09500         7.64700        18.43100     77324.45 
-Gets            0.00         0.00         0.00             ---             ---             ---             ---         0.00 
-Waits           0.00          ---          ---             ---             ---             ---             ---          --- 
-Totals      74495.31         0.00         0.00         0.42609         0.09500         7.64700        18.43100     77324.45 
-Writing results to stdout
-[RUN #1] Preparing benchmark client...
-[RUN #1] Launching threads now...
-[RUN #1 1%,   1 secs]  4 threads 16 conns:       68804 ops,   68755 (avg:   68755) ops/sec, 70.70MB/sec (avg: 70.70MB/sec),  0.93 (avg:  0.93) msec latency[RUN #1 4%,   2 secs]  4 threads 16 conns:      201821 ops,  132998 (avg:  100867) ops/sec, 136.77MB/sec (avg: 103.73MB/sec),  0.48 (avg:  0.63) msec latency[RUN #1 7%,   3 secs]  4 threads 16 conns:      342127 ops,  140288 (avg:  114005) ops/sec, 144.27MB/sec (avg: 117.24MB/sec),  0.46 (avg:  0.56) msec latency[RUN #1 10%,   4 secs]  4 threads 16 conns:      495636 ops,  153490 (avg:  123875) ops/sec, 157.84MB/sec (avg: 127.39MB/sec),  0.42 (avg:  0.51) msec latency[RUN #1 13%,   5 secs]  4 threads 16 conns:      665141 ops,  169481 (avg:  132995) ops/sec, 174.29MB/sec (avg: 136.77MB/sec),  0.38 (avg:  0.48) msec latency[RUN #1 17%,   6 secs]  4 threads 16 conns:      832180 ops,  167019 (avg:  138665) ops/sec, 171.75MB/sec (avg: 142.60MB/sec),  0.38 (avg:  0.46) msec latency[RUN #1 20%,   7 secs]  4 threads 16 conns:      999482 ops,  167284 (avg:  142753) ops/sec, 172.03MB/sec (avg: 146.80MB/sec),  0.38 (avg:  0.45) msec latency[RUN #1 23%,   8 secs]  4 threads 16 conns:     1160897 ops,  161392 (avg:  145083) ops/sec, 165.97MB/sec (avg: 149.20MB/sec),  0.40 (avg:  0.44) msec latency[RUN #1 27%,   9 secs]  4 threads 16 conns:     1343747 ops,  182828 (avg:  149276) ops/sec, 188.01MB/sec (avg: 153.51MB/sec),  0.35 (avg:  0.43) msec latency[RUN #1 30%,  10 secs]  4 threads 16 conns:     1505568 ops,  161758 (avg:  150525) ops/sec, 166.34MB/sec (avg: 154.79MB/sec),  0.39 (avg:  0.42) msec latency[RUN #1 34%,  11 secs]  4 threads 16 conns:     1685093 ops,  179415 (avg:  153152) ops/sec, 184.50MB/sec (avg: 157.49MB/sec),  0.36 (avg:  0.42) msec latency[RUN #1 37%,  12 secs]  4 threads 16 conns:     1863998 ops,  178882 (avg:  155296) ops/sec, 183.95MB/sec (avg: 159.70MB/sec),  0.36 (avg:  0.41) msec latency[RUN #1 41%,  13 secs]  4 threads 16 conns:     2032198 ops,  168179 (avg:  156287) ops/sec, 172.95MB/sec (avg: 160.72MB/sec),  0.38 (avg:  0.41) msec latency[RUN #1 44%,  14 secs]  4 threads 16 conns:     2214080 ops,  181860 (avg:  158113) ops/sec, 187.02MB/sec (avg: 162.60MB/sec),  0.35 (avg:  0.40) msec latency[RUN #1 47%,  15 secs]  4 threads 16 conns:     2371773 ops,  157673 (avg:  158084) ops/sec, 162.14MB/sec (avg: 162.57MB/sec),  0.40 (avg:  0.40) msec latency[RUN #1 51%,  16 secs]  4 threads 16 conns:     2555310 ops,  183433 (avg:  159669) ops/sec, 188.63MB/sec (avg: 164.20MB/sec),  0.35 (avg:  0.40) msec latency[RUN #1 54%,  17 secs]  4 threads 16 conns:     2716620 ops,  161288 (avg:  159764) ops/sec, 165.86MB/sec (avg: 164.29MB/sec),  0.40 (avg:  0.40) msec latency[RUN #1 58%,  18 secs]  4 threads 16 conns:     2896725 ops,  180081 (avg:  160893) ops/sec, 185.19MB/sec (avg: 165.45MB/sec),  0.35 (avg:  0.40) msec latency[RUN #1 61%,  19 secs]  4 threads 16 conns:     3060280 ops,  163537 (avg:  161032) ops/sec, 168.17MB/sec (avg: 165.60MB/sec),  0.39 (avg:  0.40) msec latency[RUN #1 65%,  20 secs]  4 threads 16 conns:     3239692 ops,  179395 (avg:  161950) ops/sec, 184.48MB/sec (avg: 166.54MB/sec),  0.36 (avg:  0.39) msec latency[RUN #1 68%,  21 secs]  4 threads 16 conns:     3418644 ops,  178812 (avg:  162753) ops/sec, 183.88MB/sec (avg: 167.37MB/sec),  0.36 (avg:  0.39) msec latency[RUN #1 72%,  22 secs]  4 threads 16 conns:     3593075 ops,  174332 (avg:  163280) ops/sec, 179.27MB/sec (avg: 167.91MB/sec),  0.37 (avg:  0.39) msec latency[RUN #1 75%,  23 secs]  4 threads 16 conns:     3759565 ops,  166469 (avg:  163418) ops/sec, 171.19MB/sec (avg: 168.05MB/sec),  0.38 (avg:  0.39) msec latency[RUN #1 79%,  24 secs]  4 threads 16 conns:     3927994 ops,  168395 (avg:  163626) ops/sec, 173.17MB/sec (avg: 168.26MB/sec),  0.38 (avg:  0.39) msec latency[RUN #1 82%,  25 secs]  4 threads 16 conns:     4094115 ops,  166087 (avg:  163724) ops/sec, 170.80MB/sec (avg: 168.37MB/sec),  0.38 (avg:  0.39) msec latency[RUN #1 85%,  26 secs]  4 threads 16 conns:     4246955 ops,  152821 (avg:  163305) ops/sec, 157.15MB/sec (avg: 167.93MB/sec),  0.42 (avg:  0.39) msec latency[RUN #1 88%,  27 secs]  4 threads 16 conns:     4404456 ops,  157482 (avg:  163089) ops/sec, 161.95MB/sec (avg: 167.71MB/sec),  0.40 (avg:  0.39) msec latency[RUN #1 91%,  28 secs]  4 threads 16 conns:     4565741 ops,  161264 (avg:  163024) ops/sec, 165.84MB/sec (avg: 167.65MB/sec),  0.40 (avg:  0.39) msec latency[RUN #1 94%,  29 secs]  4 threads 16 conns:     4719389 ops,  153601 (avg:  162699) ops/sec, 157.96MB/sec (avg: 167.31MB/sec),  0.42 (avg:  0.39) msec latency[RUN #1 97%,  30 secs]  4 threads 16 conns:     4869614 ops,  150205 (avg:  162283) ops/sec, 154.46MB/sec (avg: 166.88MB/sec),  0.42 (avg:  0.39) msec latency[RUN #1 100%,  30 secs]  0 threads 16 conns:     5000000 ops,  150205 (avg:  162599) ops/sec, 154.46MB/sec (avg: 167.21MB/sec),  0.42 (avg:  0.39) msec latency
-
-
-CPU Utilization Summary
-  Total CPU time:   57.048s  (user 18.796s, sys 38.252s)
-  Wall time:        30.967s
-  Cores used:       1.842   (avg 46.1% across 4 worker threads)
-  Peak utilization: 208.5%
-4         Threads
-16        Connections per thread
-78125     Requests per client
-
-
-ALL STATS
-============================================================================================================================
-Type         Ops/sec     Hits/sec   Misses/sec    Avg. Latency     p50 Latency     p99 Latency   p99.9 Latency       KB/sec 
-----------------------------------------------------------------------------------------------------------------------------
-Sets        16261.01          ---          ---         0.40503         0.18300         3.63100         5.34300     16880.33 
-Gets       146338.70    146338.70         0.00         0.39135         0.17500         3.58300         5.31100    154341.59 
-Waits           0.00          ---          ---             ---             ---             ---             ---          --- 
-Totals     162599.71    146338.70         0.00         0.39272         0.17500         3.58300         5.31100    171221.92 

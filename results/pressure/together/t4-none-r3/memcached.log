@@ -1,61 +1,0 @@
-Writing results to stdout
-[RUN #1] Preparing benchmark client...
-[RUN #1] Launching threads now...
-[RUN #1 36%,   1 secs]  1 threads  1 conns:      355872 ops,  355853 (avg:  355853) ops/sec, 360.64MB/sec (avg: 360.64MB/sec),  0.09 (avg:  0.09) msec latency[RUN #1 68%,   2 secs]  1 threads  1 conns:      683216 ops,  323519 (avg:  339591) ops/sec, 327.97MB/sec (avg: 344.21MB/sec),  0.08 (avg:  0.09) msec latency[RUN #1 85%,   3 secs]  1 threads  1 conns:      850480 ops,  166543 (avg:  281970) ops/sec, 168.83MB/sec (avg: 285.81MB/sec),  0.21 (avg:  0.11) msec latency[RUN #1 100%,   3 secs]  0 threads  1 conns:     1000001 ops,  166543 (avg:  252306) ops/sec, 168.83MB/sec (avg: 255.75MB/sec),  0.21 (avg:  0.12) msec latency
-
-
-CPU Utilization Summary
-  Total CPU time:   2.173s  (user 0.887s, sys 1.286s)
-  Wall time:        3.964s
-  Cores used:       0.548   (avg 54.3% across 1 worker threads)
-  Peak utilization: 61.6%
-setting requests to 1000001
-1         Threads
-1         Connections per thread
-1000001   Requests per client
-
-
-ALL STATS
-============================================================================================================================
-Type         Ops/sec     Hits/sec   Misses/sec    Avg. Latency     p50 Latency     p99 Latency   p99.9 Latency       KB/sec 
-----------------------------------------------------------------------------------------------------------------------------
-Sets       252306.46          ---          ---         0.12379         0.07100         1.34300         4.07900    261888.41 
-Gets            0.00         0.00         0.00             ---             ---             ---             ---         0.00 
-Waits           0.00          ---          ---             ---             ---             ---             ---          --- 
-Totals     252306.46         0.00         0.00         0.12379         0.07100         1.34300         4.07900    261888.41 
-Writing results to stdout
-[RUN #1] Preparing benchmark client...
-[RUN #1] Launching threads now...
-[RUN #1 8%,   1 secs]  4 threads 16 conns:      416427 ops,  415509 (avg:  415509) ops/sec, 427.29MB/sec (avg: 427.29MB/sec),  0.15 (avg:  0.15) msec latency
-warning: high CPU on thread 0: 97.1% of a core (threshold 95.0%) - results may be unreliable
-
-warning: high CPU on thread 1: 96.5% of a core (threshold 95.0%) - results may be unreliable
-
-warning: high CPU on thread 2: 96.8% of a core (threshold 95.0%) - results may be unreliable
-
-warning: high CPU on thread 3: 96.9% of a core (threshold 95.0%) - results may be unreliable
-[RUN #1 17%,   2 secs]  4 threads 16 conns:      840349 ops,  420276 (avg:  417900) ops/sec, 432.19MB/sec (avg: 429.75MB/sec),  0.15 (avg:  0.15) msec latency[RUN #1 25%,   3 secs]  4 threads 16 conns:     1262479 ops,  421915 (avg:  419234) ops/sec, 433.88MB/sec (avg: 431.12MB/sec),  0.15 (avg:  0.15) msec latency[RUN #1 34%,   4 secs]  4 threads 16 conns:     1700951 ops,  438416 (avg:  424016) ops/sec, 450.84MB/sec (avg: 436.04MB/sec),  0.15 (avg:  0.15) msec latency[RUN #1 43%,   5 secs]  4 threads 16 conns:     2148203 ops,  447189 (avg:  428641) ops/sec, 459.87MB/sec (avg: 440.79MB/sec),  0.14 (avg:  0.15) msec latency[RUN #1 52%,   6 secs]  4 threads 16 conns:     2614346 ops,  466078 (avg:  434869) ops/sec, 479.29MB/sec (avg: 447.20MB/sec),  0.14 (avg:  0.15) msec latency[RUN #1 62%,   7 secs]  4 threads 16 conns:     3080126 ops,  465723 (avg:  439270) ops/sec, 478.92MB/sec (avg: 451.72MB/sec),  0.14 (avg:  0.14) msec latency[RUN #1 71%,   8 secs]  4 threads 16 conns:     3546119 ops,  465937 (avg:  442598) ops/sec, 479.15MB/sec (avg: 455.15MB/sec),  0.14 (avg:  0.14) msec latency[RUN #1 80%,   9 secs]  4 threads 16 conns:     3985483 ops,  439301 (avg:  442233) ops/sec, 451.75MB/sec (avg: 454.77MB/sec),  0.14 (avg:  0.14) msec latency[RUN #1 88%,  10 secs]  4 threads 16 conns:     4387015 ops,  401119 (avg:  438122) ops/sec, 412.49MB/sec (avg: 450.54MB/sec),  0.16 (avg:  0.15) msec latency[RUN #1 95%,  10 secs]  4 threads 16 conns:     4766605 ops,  419496 (avg:  436579) ops/sec, 431.39MB/sec (avg: 448.95MB/sec),  0.15 (avg:  0.15) msec latency[RUN #1 100%,  11 secs]  2 threads 16 conns:     4975785 ops,  419496 (avg:  439813) ops/sec, 431.39MB/sec (avg: 452.28MB/sec),  0.15 (avg:  0.14) msec latency[RUN #1 100%,  11 secs]  0 threads 16 conns:     5000000 ops,  419496 (avg:  441182) ops/sec, 431.39MB/sec (avg: 453.69MB/sec),  0.15 (avg:  0.14) msec latency
-
-
-CPU Utilization Summary
-  Total CPU time:   46.290s  (user 13.904s, sys 32.386s)
-  Wall time:        12.205s
-  Cores used:       3.793   (avg 94.8% across 4 worker threads)
-  Peak utilization: 400.0%
-warning: thread 0 averaged 99.1% of a core over the run (threshold 95.0%) - memtier may be the bottleneck; results may be unreliable
-warning: thread 1 averaged 98.9% of a core over the run (threshold 95.0%) - memtier may be the bottleneck; results may be unreliable
-warning: thread 2 averaged 97.5% of a core over the run (threshold 95.0%) - memtier may be the bottleneck; results may be unreliable
-warning: thread 3 averaged 97.2% of a core over the run (threshold 95.0%) - memtier may be the bottleneck; results may be unreliable
-4         Threads
-16        Connections per thread
-78125     Requests per client
-
-
-ALL STATS
-============================================================================================================================
-Type         Ops/sec     Hits/sec   Misses/sec    Avg. Latency     p50 Latency     p99 Latency   p99.9 Latency       KB/sec 
-----------------------------------------------------------------------------------------------------------------------------
-Sets        44121.06          ---          ---         0.14688         0.13500         0.29500         0.78300     45801.45 
-Gets       397061.27    397061.27         0.00         0.14436         0.13500         0.28700         0.75100    418775.55 
-Waits           0.00          ---          ---             ---             ---             ---             ---          --- 
-Totals     441182.32    397061.27         0.00         0.14462         0.13500         0.28700         0.75100    464577.00 

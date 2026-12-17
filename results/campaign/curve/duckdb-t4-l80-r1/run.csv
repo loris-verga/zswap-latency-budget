@@ -1,2 +1,0 @@
-name,memory_max,zswap_max,traced,max_pool_percent,start,end,exit_code,oom_kills,memory_peak,timed_out
-duckdb,1363977830,409193349,True,20,58297.378920323,58313.196744494,0,0,1364291584,False

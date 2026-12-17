@@ -1,2 +1,0 @@
-name,memory_max,zswap_max,traced,max_pool_percent,start,end,exit_code,oom_kills,memory_peak,timed_out
-mock-application,750M,100M,True,20,174857.373798674,174930.105242215,0,0,786460672,False

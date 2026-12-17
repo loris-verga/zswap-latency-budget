@@ -1,4 +1,0 @@
-name,memory_max,zswap_max,traced,max_pool_percent,start,end,exit_code,oom_kills,memory_peak,timed_out
-memcached,max,361628467,True,20,168355.163663252,168373.347430644,0,0,1108221952,False
-gap,max,352085606,True,20,168355.163981128,168376.993310735,0,0,1176256512,False
-duckdb,max,511491686,True,20,168355.164231624,168372.286530206,0,0,1439842304,False
