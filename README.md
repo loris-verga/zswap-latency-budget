@@ -1,126 +1,99 @@
 # Zswap Latency Characterization and Budget Allocation
 
-The experiments run on Linux v7.1, either directly on a bare metal or in an Ubuntu 24.04 VM. 
+This repository contains the code of our project for the Advanced Operating Systems course at EPFL.
+Under a memory limit, Linux zswap keeps the pages it evicts compressed in memory. The kernel does not measure the time
+spent compressing and decompressing them.
 
-## Bare metal (Ubuntu 24.04)
+In the first part, we trace this time for each cgroup with eBPF, for three workloads (memcached, DuckDB and GAP) under
+memory limits. We compare it with the slowdown of each workload and with what the kernel already measures.
 
+In the second part, we build a controller that sets the memory limit of each workload from its memory pressure (PSI),
+so that its slowdown stays under a target.
+
+## Installation
+
+The experiments run on Linux 7.1 with zswap on, either on an Ubuntu 24.04 machine or in a QEMU VM.
+
+**Ubuntu 24.04 machine** (the runs of the report, on a server booted with `mem=5G`):
 ```bash
-bash setup/baremetal/install.sh     # builds Linux v7.1 next to the current kernel, adds a swapfile
-sudo reboot                         # boots v7.1
-bash setup/check-config.sh          # expected output: as in the VM's step 5, with /swapfile as the swap device
-bash experiments/workloads/install_workloads.sh   # installs the workloads in ~/workloads
+bash setup/baremetal/install.sh                  # Linux 7.1, zswap with lz4, a 32 GB swapfile
+sudo reboot
+bash setup/check-config.sh                       # expected values in the comments of the script
+bash experiments/workloads/install_workloads.sh  # the workloads, in ~/workloads
 ```
 
-The workloads are described in [experiments/workloads/README.md](experiments/workloads/README.md). Then run the
-experiments from `experiments/` on the machine, as in step 3 of the VM's **Run experiments**. `zswap_s` also boots
-with `mem=5G` ([experiments/workloads/calibration.md](experiments/workloads/calibration.md)).
-
-## In a QEMU VM (Linux x86)
-
-- **VM login: user `advos`, password `advos`**
-- SSH into the VM: `ssh -p 2222 advos@localhost`
-
-### Setup (done once)
-
-#### 1. Install the tools
-
+**QEMU VM** (user `advos`, password `advos`):
 ```bash
 sudo apt install qemu-system-x86 qemu-utils xorriso
-sudo usermod -aG kvm $USER          # then log out and in again
-```
-
-#### 2. Download the Ubuntu image
-
-```bash
+sudo usermod -aG kvm $USER                                # then log out and in again
 ./setup/x86/download-image.sh
+./setup/x86/run-vm.sh                                     # terminal 1, the VM console: leave it open
+./setup/build-kernel.sh                                   # terminal 2: Linux 7.1 (30 min to 1 h), then the VM reboots
+ssh -p 2222 advos@localhost bash < setup/check-config.sh  # "kernel: 6.8..." means the build failed
+scp -P 2222 -r experiments advos@localhost:               # again after each change
+ssh -p 2222 advos@localhost sudo poweroff
 ```
+The VM has 4 CPUs and 4 GB of memory. `VM_CPUS=12 VM_MEM=24G ./setup/x86/run-vm.sh` gives it 12 CPUs and 24 GB.
 
-#### 3. Boot the VM (1st terminal window)
+**Analysis**, on any machine: `pip install -r requirements.txt`.
 
+## Running workloads
+
+`run_apps.py` runs workloads at the same time, each in its own cgroup with its own limits, and records the trace and
+the kernel's counters. From `experiments/`:
 ```bash
-./setup/x86/run-vm.sh         # this terminal is the VM console: leave it open
+sudo python3 run_apps.py test --app mock workloads/mock_application.py 750M max
 ```
+Each `--app NAME COMMAND MEMORY_MAX ZSWAP_MAX` runs COMMAND in the cgroup `/sys/fs/cgroup/NAME`, with this
+`memory.max` and `memory.zswap.max`. `--no-trace` turns the trace off. The results go to `results/test/`. The workloads
+are described in [experiments/workloads/README.md](experiments/workloads/README.md).
 
-#### 4. Build the kernel (2nd terminal window)
+## Part 1 (tracing)
 
-```bash
-./setup/build-kernel.sh         # builds Linux v7.1 (30min - 1h)
-# After: don't rerun `run-vm.sh` because the VM reboots by itself in termial 1
+1. **Runs**, from `experiments/`, one phase after the other (`--dry-run` prints the runs):
+   ```bash
+   sudo HOME=$HOME python3 campaign.py ref    # then curve, threads, sensitivity, together, overhead
+   bash overhead.sh 20                        # cost of the trace on the mock workload
+   ```
+2. **Analysis**: `analysis/workload_analysis.ipynb` (the three workloads), `analysis/validation.ipynb` and
+   `analysis/overhead.ipynb` (the trace).
+
+## Part 2 (controller)
+
+1. **Runs**, from `experiments/`, in tmux (the modes of `final.sh` are described at its top):
+   ```bash
+   sudo HOME=$HOME bash night.sh        # references, fixed limits, first controller
+   sudo HOME=$HOME bash final.sh probe  # the final controller
+   ```
+2. **Figures**, from the repository root, in `analysis/figures/controller/`:
+   ```bash
+   python3 analysis/figs.py
+   python3 analysis/cost.py
+   ```
+
+## Project structure
+
 ```
-
-
-#### 5. Check the VM
-
-Once the VM has rebooted in terminal 1, check the config **IN TERMINAL 2**:
-
-```bash
-ssh -p 2222 advos@localhost bash < setup/check-config.sh
-```
-
-Expected output:
-
-```
-kernel:     7.1.0
-zswap:      Y
-compressor: lz4
-shrinker:   N
-mglru:      not built
-page-cluster: 3
-swap disk rotational: 0
-btf:        /sys/kernel/btf/vmlinux
-NAME     TYPE      SIZE USED PRIO
-/dev/vdb partition   8G   0B   -2
-```
-
-`kernel: 6.8...` means the build failed: look for the error in terminal 2. 
-
-If there is no error, then try to reboot manually the VM by running `ssh -p 2222 advos@localhost sudo reboot`.
-
-### Run experiments (done each time)
-
-#### 1. Start the VM (terminal 1)
-
-```bash
-./setup/x86/run-vm.sh
-```
-
-The VM has 4 CPUs and 4 GB of RAM by default; on a bigger machine: `VM_CPUS=12 VM_MEM=24G ./setup/x86/run-vm.sh`.
-
-#### 2. Copy the code into the VM (terminal 2, again after each change)
-
-```bash
-scp -P 2222 -r experiments advos@localhost:         # copy the experiments/ folder into the VM using SSH
-```
-
-#### 3. Run an experiment in the VM 
-**TODO: will change after the addition of the 3 applications**
-
-```bash
-ssh -p 2222 advos@localhost
-cd experiments
-sudo python3 run_apps.py test --app test workloads/mock_application.py 750M max
-```
-
-- `test`: results folder, written to `~/results/test` in the VM.
-- `--app NAME WORKLOAD MEMORY_MAX ZSWAP_MAX`: one application in cgroup `/sys/fs/cgroup/NAME`, with its `memory.max` and `memory.zswap.max`. WORKLOAD is an executable with its arguments, quoted together if there are any. The workloads are described in [experiments/workloads/README.md](experiments/workloads/README.md).
-- `--no-trace`: run without eBPF (tracing overhead).
-- `--pool-percent P`: zswap pool limit for this run.
-
-To watch the eBPF and kernel measurements live (mock controller), in a second SSH session while a workload runs:
-
-```bash
-cd experiments
-sudo python3 mock_controller.py /sys/fs/cgroup/test
-```
-
-#### 4. Optional: copy the results back on your machine
-
-```bash
-scp -P 2222 -r advos@localhost:results/test results/         # in another terminal window
-```
-
-#### 5. Stop the VM
-
-```bash
-ssh -p 2222 advos@localhost sudo poweroff         # in another terminal window
+├── setup
+│   ├── baremetal/install.sh       <- Linux 7.1, zswap and swapfile on Ubuntu 24.04
+│   ├── x86, cloud-init            <- QEMU VM
+│   ├── build-kernel.sh            <- Builds Linux 7.1 in the VM
+│   ├── kernel.config              <- Kernel options
+│   └── check-config.sh            <- Checks the kernel, zswap and swap settings
+├── experiments
+│   ├── trace.bt                   <- eBPF trace: compression and decompression times per cgroup
+│   ├── run_apps.py                <- Runs workloads in their cgroups, with the trace
+│   ├── campaign.py                <- All the runs of the report, by phase
+│   ├── controller.py              <- The controller: memory.high from PSI
+│   ├── night.sh, final.sh         <- Runs of the controller evaluation
+│   ├── overhead.sh                <- Cost of the trace on the mock workload
+│   └── workloads                  <- memcached, DuckDB, GAP and synthetic workloads
+├── analysis
+│   ├── workload_analysis.ipynb    <- Part 1: the three workloads
+│   ├── validation.ipynb           <- Part 1: validation of the trace
+│   ├── overhead.ipynb             <- Part 1: cost of the trace
+│   ├── long_runs.py, figs.py, cost.py  <- Part 2: figures of the controller
+│   └── figures
+├── results                        <- Results of the runs (not in the repository)
+└── vm                             <- VM images and disks
 ```
