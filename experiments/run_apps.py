@@ -10,7 +10,7 @@ Usage:
   --pool-percent   zswap's pool limit (% of RAM) for the whole machine, for this run only
   --timeout        stop a workload (and every process it started) still running after this many seconds
   --controller     run controller.py on the applications' cgroups during the run, with these options ("" for its
-                   defaults). Write it with "=": --controller="--target-slowdown 0.1"
+                   defaults). Write it with "=": --controller="--target 0.1"
   --app            one application: the name of its cgroup, the command that runs it (an executable relative to the
                    current folder, with its arguments in the same quoted string, ex: workloads/mock_application.py or
                    "$HOME/workloads/gapbs/pr -f $HOME/workloads/kron23.sg -n 20"), its memory limit and its zswap

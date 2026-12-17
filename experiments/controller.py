@@ -1,228 +1,168 @@
 #!/usr/bin/env python3
-"""Adaptive DRAM controller: adjusts memory.high of each cgroup from its memory pressure (version 3).
+"""Pressure-only memory controller: adjusts memory.high of each cgroup from its memory pressure (PSI).
 
-Usage (in the VM, as root):
-    sudo python3 controller.py /sys/fs/cgroup/APP [more ...] [--config controller.json] [options] --log log.csv
+Usage (as root):
+    sudo python3 controller.py /sys/fs/cgroup/APP [more ...] [options] --log controller.csv
 
-Each interval, for each cgroup:
-  - the pressure is the larger of PSI "some" and the estimated fault time:
-    (zswap loads x fault_cost_us + disk swap-ins x disk_cost_us) / threads
-  - pressure over the target: raise memory.high, unless the application has not used the last raise yet
-  - pressure well under the target: lower memory.high, more slowly the closer to the target
-  - otherwise: keep it
-  - optionally (--backoff below 1): lower more slowly near the usage where the pressure last rose, to
-    oscillate less around the application's working set
-The estimate is there because PSI alone read about half of the measured slowdown. fault_cost_us was
-fitted on one synthetic application on one machine: it should be measured again for other machines.
-Settings, from weakest to strongest: built-in defaults, "default" in the config file, command line,
-"apps" -> <cgroup name> in the config file. The settings used are saved next to the log (<log>.json).
-
-Safety: memory.max is never touched; memory.high gets its initial value back when the controller stops
-(not after SIGKILL or a crash of the machine); the controller stops with an error if it cannot write.
+The slowdown target T is turned once into a PSI target, thr = T / (k + T). An application stalled a share p of
+the time runs 1 / (1 - p) times slower, so "slowdown <= T" means "p <= T / (1 + T)"; k corrects for the stall time
+that PSI does not see: slowdown - 1 = k x p / (1 - p). k = 1: no correction. k is measured offline (from runs whose
+slowdown is known); it can be one value for all cgroups (--k 2.2) or one per cgroup name (--k memcached=1.7,gap=2.4).
+Then, every period, for each cgroup:
+  p = share of the last period during which its tasks were stalled on memory (memory.pressure, "some")
+  x = p / thr                             (the pressure relative to the target of this cgroup; --signal psi)
+  With --signal both, the pages brought back per second r (zswpin + pswpin) are a second estimate of the slowdown,
+  slowdown - 1 = c x r, with c (--page-cost-us) fitted on the same runs as k. They reach the target at
+  r* = T / c, and x = max(p / thr, r / r*): the controller reacts to whichever of the two says it is further over.
+  - during the warm-up (the first seconds after the controller saw the cgroup): nothing
+  - memory.high = memory.high x (1 - step) ^ (1 - x), with x kept between 0 and 2, never below 64 MB:
+    x = 0 lowers it by one step, x = 1 keeps it, x = 2 undoes one lowering exactly. The move starts from the limit
+    in force, not from the usage (while memory.high is "max": a lowering starts from memory.current, and there is
+    nothing to raise)
+  - after a decision at x >= 2, no lowering during the pause: the last lowering took too much, so the next waits.
+    A failed probe is the first x >= 2 within the two decisions after a lowering (GAP: its x jumps over 2 at most two
+    decisions after a lowering). Each failed probe doubles the pause (60, 120, 240 s), up to --max-pause; any other
+    x >= 2 (e.g. an app that grows) gets the short pause and leaves the count alone; three lowerings in a row
+    (18 s below the target) reset the count. An app with no cold memory then pays for fewer and fewer probes; one
+    that has some (memcached, DuckDB) or that grows (phased) keeps the short pause
+  - memory.zswap.max = zswap_ratio x memory.high
+memory.max is never touched. memory.high and memory.zswap.max get their initial values back when the controller
+stops (SIGINT, SIGTERM or SIGHUP; not after SIGKILL).
 """
 import argparse
 import csv
 import errno
 import json
+import math
 import signal
 import sys
 import time
-from collections import deque
 from pathlib import Path
 
 from zswap_metrics import read_cgroup
 
 MB = 2**20
+FLOOR = 64 * MB  # memory.high never goes below this (safety bound)
 GONE = (errno.ENOENT, errno.ENODEV)  # the cgroup does not exist (yet, or any more)
-FIELDS = ["t", "name", "memory_current", "zswap", "zswapped", "swap_current", "psi_pct", "psi_smooth_pct",
-          "psi_target_pct", "zswpin_s", "pswpin_s", "high", "action", "estimate_pct", "pressure_pct"]
-
-# name: (type, default, help). Each one is a command line option (--step-up) and a config key (step_up).
-SETTINGS = {
-    "target_slowdown": (float, 0.05, "tolerated slowdown, 0.05 = 5%%"),
-    "psi_scale": (float, 1.0, "calibration of the PSI target, lower = more cautious"),
-    "step_down": (float, 0.02, "largest relative decrease per interval"),
-    "step_up": (float, 0.05, "largest relative increase per interval"),
-    "deadband": (float, 0.8, "lower only under this fraction of the target"),
-    "smoothing": (float, 0.3, "weight of the new value in the PSI average"),
-    "window": (int, 3, "raise on the pressure average of this many intervals (1 = latest value)"),
-    "fault_cost_us": (float, 15.0, "time one zswap load costs the application (0 = use PSI only)"),
-    "disk_cost_us": (float, 100.0, "time one disk swap-in costs; an assumption, not measured"),
-    "threads": (int, 1, "busy threads of the application, which share the fault time"),
-    "headroom": (float, 0.05, "do not raise while memory.high is this far above the usage"),
-    "panic_psi": (float, 30.0, "pressure percent above which memory.high is raised twice as much as step_up"),
-    "warmup": (float, 10.0, "seconds without action after the application starts"),
-    "stable_for": (float, 0.0, "also wait until memory grew under 2%% over this many seconds (0 = off)"),
-    "min_mb": (int, 64, "never set memory.high below this"),
-    "min_fraction": (float, 0.0, "never set memory.high below this fraction of the peak usage"),
-    "backoff": (float, 1.0, "step_down multiplier near the usage where pressure last rose (1 = off)"),
-    "backoff_for": (float, 60.0, "seconds that usage is remembered"),
-    "backoff_margin": (float, 0.05, "how far above that usage the slower steps start, 0.05 = 5%%"),
-    "max_swapin": (float, None, "raise above this many disk swap-ins per second"),
-    "max_zswpin": (float, None, "raise above this many zswap loads per second"),
-}
+FIELDS = ["t", "name", "action", "pause_s", "x", "psi_pct", "threshold_pct", "memory_current", "high", "zswap_max",
+          "zswap", "zswapped", "zswpin_s", "pswpin_s", "io_pct"]
 
 
-def check(s):
-    """Stop on settings that would make the controller misbehave."""
-    for name, (kind, default, _) in SETTINGS.items():  # the config file's values are not converted by argparse
-        value = getattr(s, name)
-        if value is None and default is None:
-            continue
-        accepted = (int,) if kind is int else (int, float)
-        if isinstance(value, bool) or not isinstance(value, accepted):
-            sys.exit(f"controller: {name} must be {'an integer' if kind is int else 'a number'}, not {value!r}")
-    rules = [
-        (s.target_slowdown > 0 and s.psi_scale > 0, "target_slowdown and psi_scale must be positive"),
-        (0 < s.step_down < 0.5, "step_down must be between 0 and 0.5"),
-        (0 < s.step_up <= 1, "step_up must be between 0 and 1"),
-        (0 < s.deadband <= 1 and 0 < s.smoothing <= 1, "deadband and smoothing must be in (0, 1]"),
-        (s.window >= 1 and s.threads >= 1, "window and threads must be at least 1"),
-        (s.fault_cost_us >= 0 and s.disk_cost_us >= 0 and s.headroom >= 0, "costs and headroom: not negative"),
-        (s.min_mb > 0 and 0 <= s.min_fraction <= 1, "min_mb must be positive, min_fraction in [0, 1]"),
-        (s.warmup >= 0 and s.stable_for >= 0 and s.panic_psi > 0, "warmup, stable_for, panic_psi: invalid"),
-        (0 < s.backoff <= 1 and s.backoff_for >= 0 and s.backoff_margin >= 0, "backoff settings: invalid"),
-        (all(v is None or v > 0 for v in (s.max_swapin, s.max_zswpin)), "max_swapin, max_zswpin: positive"),
-    ]
-    for ok, message in rules:
-        if not ok:
-            sys.exit(f"controller: {message}")
-
-
-def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Adjust memory.high from memory pressure.")
+def parse_args():
+    p = argparse.ArgumentParser(description="Adjust memory.high of each cgroup from its memory PSI.")
     p.add_argument("cgroups", nargs="+", type=Path)
-    p.add_argument("--config", type=Path, help="JSON file with default and per-application settings")
-    p.add_argument("--interval", type=float, default=1.0, help="seconds between decisions")
+    p.add_argument("--target", type=float, default=0.10, help="slowdown target, 0.10 = 10%% (default)")
+    p.add_argument("--k", type=parse_k, default={None: 1.0},
+                   help="PSI correction, thr = target / (k + target): one value (default 1) or NAME=VALUE,... with "
+                        "NAME the cgroup's folder name")
+    p.add_argument("--period", type=float, default=6.0, help="seconds between decisions (default 6, as TMO)")
+    p.add_argument("--step", type=float, default=0.03, help="relative change of memory.high per decision (default 0.03)")
+    p.add_argument("--signal", choices=["psi", "both"], default="psi",
+                   help="psi: memory PSI alone (default); both: also the pages brought back (zswpin + pswpin)")
+    p.add_argument("--page-cost-us", type=float, default=13.4,
+                   help="--signal both: slowdown - 1 per page brought back per second, in microseconds (default 13.4, "
+                        "fitted on the long runs)")
+    p.add_argument("--pause", type=float, default=60.0,
+                   help="seconds without lowering after a decision at twice the target or more (default 60)")
+    p.add_argument("--max-pause", type=float, default=240.0,
+                   help="the pause doubles at each failed probe in a row, up to this (default 240; "
+                        "--max-pause 60 = no doubling, as the runs of 12 Dec)")
+    p.add_argument("--zswap-ratio", type=float, default=0.10, help="memory.zswap.max / memory.high (default 0.10)")
+    p.add_argument("--warmup", type=float, default=10.0, help="seconds without decision at the start (default 10)")
+    p.add_argument("--log", type=Path, default=Path("controller.csv"))
     p.add_argument("--dry-run", action="store_true", help="log the decisions without applying them")
-    p.add_argument("--log", type=Path, default=Path("controller_log.csv"))
-    for name, (kind, _, text) in SETTINGS.items():
-        p.add_argument("--" + name.replace("_", "-"), type=kind, help=text)
-    args = p.parse_args(argv)
-    if args.interval <= 0:
-        p.error("--interval must be positive")
-    if len({c.name for c in args.cgroups}) != len(args.cgroups):
-        p.error("cgroup names must be different")
-
-    config = json.loads(args.config.read_text()) if args.config else {}
-    if set(config) - {"default", "apps"}:
-        p.error('the config file accepts only "default" and "apps"')
-    for section in [config.get("default", {}), *config.get("apps", {}).values()]:
-        if set(section) - set(SETTINGS):  # a typo must not be ignored silently
-            p.error(f"unknown settings in the config file: {sorted(set(section) - set(SETTINGS))}")
-
-    args.settings = {}
+    args = p.parse_args()
+    if not (args.target > 0 and all(k > 0 for k in args.k.values()) and args.period > 0 and 0 < args.step < 1
+            and 0 <= args.zswap_ratio <= 1 and args.warmup >= 0 and 0 <= args.pause <= args.max_pause
+            and args.page_cost_us > 0):
+        p.error("need target, k, period, page-cost-us > 0; 0 < step < 1; 0 <= zswap-ratio <= 1; warmup >= 0; "
+                "0 <= pause <= max-pause")
+    args.pages_target = args.target / (args.page_cost_us * 1e-6)  # pages brought back per second at the target
+    # The PSI target of each cgroup, by its folder name. Names in --k that are not watched are ignored, so the same
+    # options serve every app of a campaign phase.
+    args.threshold = {}
     for path in args.cgroups:
-        values = {name: default for name, (_, default, _) in SETTINGS.items()}
-        values.update(config.get("default", {}))
-        values.update({n: getattr(args, n) for n in SETTINGS if getattr(args, n) is not None})
-        values.update(config.get("apps", {}).get(path.name, {}))
-        s = argparse.Namespace(**values)
-        check(s)
-        s.psi_target = 100 * s.psi_scale * s.target_slowdown / (1 + s.target_slowdown)
-        args.settings[path] = s
+        k = args.k.get(path.name, args.k.get(None))
+        if k is None:
+            p.error(f"--k gives no value for {path.name}")
+        args.threshold[path.name] = args.target / (k + args.target)
     return args
 
 
-def decide(current, high, peak, psi, smooth, recent, swapin, zswpin, s, pressured_at=None):
-    """Return (new memory.high in bytes, or None to leave it; action name). pressure values are in percent.
-    pressured_at: usage at which the pressure recently rose, if remembered (see backoff)."""
-    target = s.psi_target
-    # How far over its threshold the worst signal is (<= 0: none is over)
-    over = recent / target - 1
-    for rate, limit in ((swapin, s.max_swapin), (zswpin, s.max_zswpin)):
-        if limit is not None and rate > limit:
-            over = max(over, rate / limit - 1)
-    panic = psi > s.panic_psi
-    if over > 0 or panic:
-        # No limit set, or the application has room it has not used yet: raising more would only overshoot
-        if high is None or (not panic and high > current * (1 + s.headroom)):
-            return None, "hold"
-        step = 2 * s.step_up if panic else s.step_up * min(1.0, 0.25 + over)
-        return int(max(high, current) * (1 + step)), "panic" if panic else "raise"
-    # Lower only if both the latest and the smoothed pressure are well under the target
-    worst = max(psi, smooth)
-    if worst < s.deadband * target:
-        base = current if high is None else min(high, current)
-        floor = max(s.min_mb * MB, int(s.min_fraction * peak))
-        step = s.step_down * (1 - worst / target)
-        if pressured_at is not None and base * (1 - step) < pressured_at * (1 + s.backoff_margin):
-            step *= s.backoff
-        new = max(int(base * (1 - step)), floor)
-        if high is not None and new >= high:  # at the floor, or usage far below the limit
-            return None, "hold"
-        return new, "lower"
-    return None, "hold"
+def parse_k(text):
+    """--k: "2.2" (every cgroup) or "memcached=1.7,duckdb=2.7" (per cgroup name). Returns {name or None: k}."""
+    if "=" not in text:
+        return {None: float(text)}
+    pairs = (item.split("=") for item in text.split(","))
+    return {name.strip(): float(value) for name, value in pairs}
 
 
-def read_high(path):
-    value = (path / "memory.high").read_text().strip()
+def read_limit(path, name):
+    value = (path / name).read_text().strip()
     return None if value == "max" else int(value)
 
 
-def write_high(path, high):
-    (path / "memory.high").write_text("max" if high is None else str(high))
+def write_limit(path, name, value):
+    (path / name).write_text("max" if value is None else str(value))
 
 
-def warmed_up(state, now, when, s):
-    """Whether the application has started long enough ago, and (optionally) stopped growing."""
-    if state["start"] is None:
-        if now["memory_current"] <= s.min_mb * MB:
-            return False
-        state["start"] = when
-    if state["ready"]:  # once warmed up, stays so
-        return True
-    history = state["history"]
-    history.append((when, now["memory_current"]))
-    while len(history) > 1 and history[1][0] <= when - s.stable_for:
-        history.popleft()
-    stable = s.stable_for == 0 or (when - history[0][0] >= s.stable_for
-                                   and now["memory_current"] <= 1.02 * history[0][1])
-    state["ready"] = when - state["start"] >= s.warmup and stable
-    return state["ready"]
+def decide(x, current, high, step, paused):
+    """Return (new memory.high in bytes or None for "max", action).
+    x: the pressure divided by its target; high: None while memory.high is "max"; paused: no lowering now."""
+    x = min(x, 2.0)
+    if x == 1 or (x < 1 and paused) or (x > 1 and high is None):
+        return high, "hold"  # on the target, in the pause, or no limit to raise
+    factor = (1 - step) ** (1 - x)  # 1 - step at x = 0, 1 / (1 - step) at x = 2
+    if x < 1:
+        return max(int((current if high is None else high) * factor), FLOOR), "lower"
+    # Rounded up to a whole MB: a raise at x = 2 must not land under the limit before the lowering, even by one page
+    return math.ceil(high * factor / MB) * MB, "raise"
 
 
 def tick(path, states, writer, args):
-    """One measurement and decision for one cgroup. states keeps what is remembered about each cgroup."""
-    s = args.settings[path]
+    """One reading and decision for one cgroup. states keeps the previous reading of each cgroup."""
     try:
         now, when = read_cgroup(path), time.monotonic()
-        high = read_high(path)
+        high = read_limit(path, "memory.high")
         state = states.get(path)
-        # First reading, or the cgroup was removed and created again: only a reference
-        if state is None or state["now"]["cgroup_id"] != now["cgroup_id"]:
-            states[path] = {"now": now, "when": when, "start": None, "ready": False, "smooth": 0.0, "peak": 0,
-                            "history": deque(), "recent": deque(maxlen=s.window), "initial": high,
-                            "pressured_at": None, "pressured_when": 0.0}
+        if state is None:  # first reading: only a reference
+            states[path] = {"now": now, "when": when, "start": when, "pause_until": 0.0,
+                             "lowers": 0, "failed": 0, "since_lower": None,
+                            "initial": (high, read_limit(path, "memory.zswap.max"))}
             return
-        dt = when - state["when"]
-        old = state["now"]
-        psi = (now["psi_some_us"] - old["psi_some_us"]) / (dt * 1e4)  # µs stalled -> percent of the time
-        pswpin = (now["pswpin"] - old["pswpin"]) / dt
-        zswpin = (now["zswpin"] - old["zswpin"]) / dt
-        # Share of the time lost to faults, in percent, from what the kernel counted
-        estimate = (zswpin * s.fault_cost_us + pswpin * s.disk_cost_us) / s.threads / 1e4
-        pressure = max(psi, estimate)
-        state["smooth"] = s.smoothing * pressure + (1 - s.smoothing) * state["smooth"]
-        state["recent"].append(pressure)
-        state["peak"] = max(state["peak"], now["memory_current"])
+        old, dt = state["now"], when - state["when"]
         state.update(now=now, when=when)
-
-        if not warmed_up(state, now, when, s):
-            new, action = None, "warmup"
+        p = (now["psi_some_us"] - old["psi_some_us"]) / (dt * 1e6)
+        threshold = args.threshold[path.name]
+        x = p / threshold
+        pause = 0  # the pause started by this decision, for the log
+        if args.signal == "both":
+            pages = (now["zswpin"] - old["zswpin"] + now["pswpin"] - old["pswpin"]) / dt
+            x = max(x, pages / args.pages_target)
+        if when - state["start"] < args.warmup:
+            action = "warmup"
         else:
-            recent = sum(state["recent"]) / len(state["recent"])
-            if when - state["pressured_when"] > s.backoff_for:
-                state["pressured_at"] = None
-            new, action = decide(now["memory_current"], high, state["peak"], pressure, state["smooth"], recent,
-                                 pswpin, zswpin, s, state["pressured_at"])
-            if action in ("raise", "panic"):
-                # Keep the highest usage of the episode: later raises happen at higher usages
-                state["pressured_at"] = max(old["memory_current"], state["pressured_at"] or 0)
-                state["pressured_when"] = when
-        if new is not None and not args.dry_run:
-            write_high(path, new)  # lowering it reclaims right away
-            high = new
+            if state["since_lower"] is not None:
+                state["since_lower"] += 1  # decisions since the last lowering, this one included
+            high, action = decide(x, now["memory_current"], high, args.step, when < state["pause_until"])
+            state["lowers"] = state["lowers"] + 1 if action == "lower" else 0  # lowerings in a row
+            if state["lowers"] >= 3:
+                state["failed"] = 0  # the lowerings hold: back to the short pause
+            if x >= 2:
+                if state["since_lower"] in (1, 2):  # a failed probe: the pause doubles
+                    state["failed"] += 1
+                    pause = min(args.pause * 2 ** (state["failed"] - 1), args.max_pause)
+                    state["since_lower"] = None  # one lowering, one probe
+                else:  # pressure that no lowering caused (growth): the short pause
+                    pause = args.pause
+                state["pause_until"] = max(state["pause_until"], when + pause)  # never shortens a pause
+                pause = state["pause_until"] - when  # the pause in force, for the log
+            if action == "lower":
+                state["since_lower"] = 0
+            if action != "hold" and not args.dry_run:
+                write_limit(path, "memory.high", high)  # lowering it reclaims right away
+                write_limit(path, "memory.zswap.max", int(args.zswap_ratio * high))
+        zswap_max = read_limit(path, "memory.zswap.max")
     except OSError as error:
         if error.errno not in GONE:
             raise  # e.g. not root: running on without control would give false results
@@ -230,23 +170,28 @@ def tick(path, states, writer, args):
         return
 
     writer.writerow({
-        "t": f"{when:.3f}", "name": path.name,
-        **{k: now[k] for k in ("memory_current", "zswap", "zswapped", "swap_current")},
-        "psi_pct": f"{psi:.3f}", "psi_smooth_pct": f"{state['smooth']:.3f}", "psi_target_pct": f"{s.psi_target:.3f}",
-        "zswpin_s": f"{zswpin:.0f}", "pswpin_s": f"{pswpin:.0f}",
-        "high": "max" if high is None else high, "action": action,
-        "estimate_pct": f"{estimate:.3f}", "pressure_pct": f"{pressure:.3f}"})
-    print(f"{path.name:<12} used {now['memory_current'] / MB:7.0f} MB  high "
-          f"{'max' if high is None else f'{high / MB:.0f} MB':>8}  psi {psi:6.2f}%  est {estimate:6.2f}% "
-          f"(target {s.psi_target:.2f}%)  {action}{' (dry run)' if args.dry_run else ''}", flush=True)
+        "t": f"{when:.3f}", "name": path.name, "action": action, "pause_s": f"{pause:.0f}" if pause else "",
+        "x": f"{x:.2f}", "psi_pct": f"{100 * p:.2f}",
+        "threshold_pct": f"{100 * threshold:.2f}", "memory_current": now["memory_current"],
+        "high": "max" if high is None else high, "zswap_max": "max" if zswap_max is None else zswap_max,
+        "zswap": now["zswap"], "zswapped": now["zswapped"],
+        "zswpin_s": f"{(now['zswpin'] - old['zswpin']) / dt:.0f}",
+        "pswpin_s": f"{(now['pswpin'] - old['pswpin']) / dt:.0f}",
+        "io_pct": f"{100 * (now['io_some_us'] - old['io_some_us']) / (dt * 1e6):.2f}"})
+    print(f"{path.name:<10} used {now['memory_current'] / MB:6.0f} MB  high "
+          f"{'max' if high is None else f'{high / MB:.0f} MB':>8}  psi {100 * p:5.1f}% "
+          f"(thr {100 * threshold:.1f}%)  x {x:4.2f}  {action}{' (dry run)' if args.dry_run else ''}", flush=True)
 
 
 def restore(states, args):
-    """Give each cgroup its initial memory.high back. One failure does not stop the others."""
+    """Give each cgroup its initial memory.high and memory.zswap.max back. One failure does not stop the others."""
+    if args.dry_run:
+        return
     for path, state in states.items():
+        high, zswap_max = state["initial"]
         try:
-            if not args.dry_run:
-                write_high(path, state["initial"])
+            write_limit(path, "memory.high", high)
+            write_limit(path, "memory.zswap.max", zswap_max)
         except OSError as error:
             if error.errno not in GONE:
                 print(f"controller: cannot restore {path}: {error}", file=sys.stderr)
@@ -257,18 +202,18 @@ def main():
     stop = []
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: stop.append(True))
-    used = {"interval": args.interval, "dry_run": args.dry_run,
-            "apps": {p.name: vars(s) for p, s in args.settings.items()}}
-    Path(f"{args.log}.json").write_text(json.dumps(used, indent=2))
+    settings = {k: v for k, v in vars(args).items() if k not in ("cgroups", "log")}
+    settings["k"] = {name or "*": k for name, k in args.k.items()}  # JSON keys must be strings
+    Path(f"{args.log}.json").write_text(json.dumps(settings, indent=2))
     states = {}
-    with open(args.log, "w", newline="", buffering=1) as file:
+    with open(args.log, "w", newline="", buffering=1) as file:  # run_apps.py waits for this file
         writer = csv.DictWriter(file, fieldnames=FIELDS)
         writer.writeheader()
         try:
             while not stop:
                 for path in args.cgroups:
                     tick(path, states, writer, args)
-                time.sleep(args.interval)
+                time.sleep(args.period)
         finally:
             restore(states, args)
 
