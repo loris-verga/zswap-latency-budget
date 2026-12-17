@@ -94,6 +94,6 @@ are described in [experiments/workloads/README.md](experiments/workloads/README.
 │   ├── overhead.ipynb             <- Part 1: cost of the trace
 │   ├── long_runs.py, figs.py, cost.py  <- Part 2: figures of the controller
 │   └── figures
-├── results                        <- Results of the runs (not in the repository)
+├── results                        
 └── vm                             <- VM images and disks
 ```
