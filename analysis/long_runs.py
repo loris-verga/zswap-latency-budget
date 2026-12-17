@@ -1,6 +1,8 @@
-"""Load the long runs (results/campaign/long/): one row per app-run, with slowdown, DRAM saved and PSI.
+"""Load the long runs of the controller evaluation: one row per app-run, with slowdown, DRAM saved and PSI.
 
-Used by cost.py and figs.py. Definitions:
+Used by controller.ipynb, which by default reads the summary results/controller_runs.csv (in git). The raw runs
+(results/campaign/long/, written by experiments/controller_runs.sh) are not in git; runs(raw_dirs) reads them and
+write_summary() rebuilds the CSV from them. Definitions:
 - perf: memcached 1e6/ops_per_s, GAP mean trial time, DuckDB query time, phased/skewed run duration (lower is better).
 - measured window: memcached run phase, GAP trials, DuckDB queries, phased/skewed the whole run.
 - slow = perf / median perf of the unlimited refs (long/ref/, same app and threads); together runs use long/together-none/.
@@ -21,7 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "experiments"))
 from zswap_metrics import workload_performance  # noqa: E402
 
-DEFAULT_DIR = ROOT / "imported-results/results-all/campaign/long"
+DEFAULT_DIR = ROOT / "results/campaign/long"  # raw long runs (not in git)
+SHORT_DIR = ROOT / "results/campaign"  # raw short runs (ref, curve): GAP's fixed limits (not in git)
+SUMMARY = ROOT / "results/controller_runs.csv"  # one row per run (in git)
 FINAL = "probe12"  # the final controller: step 12 %, pause doubled after each failed probe (60/120/240 s)
 TARGETS = (0.05, 0.10, 0.25)
 APP_LABEL = {"memcached": "memcached", "duckdb": "DuckDB", "gap": "GAP PageRank", "phased": "phased", "skewed": "skewed"}
@@ -53,20 +57,14 @@ def _gap_self(d, run):
     return trials.mean() / before.median() if len(before) else float("nan")
 
 
-def phase_times(d, app="phased"):
-    """Per-phase durations printed by phased_application.py: {"grow": s, ..., "total": s}."""
-    text = open(f"{d}/{app}.log").read()
-    out = {m[0]: float(m[1]) for m in re.findall(r"^phase (\w+): ([\d.]+) s", text, re.M)}
-    total = re.search(r"^total: ([\d.]+) s", text, re.M)
-    if total:
-        out["total"] = float(total.group(1))
-    return out
-
-
 def load(long_dir=DEFAULT_DIR, phases=None, only_app=None):
-    """All runs under long_dir/PHASE/RUN (only the given phases and app, if set)."""
-    rows = []
-    for d in sorted(glob.glob(f"{long_dir}/*/*")):
+    """All runs under long_dir/PHASE/RUN (one folder or a list; a run found twice is read from the first folder)."""
+    rows, seen = [], set()
+    dirs = [long_dir] if isinstance(long_dir, (str, Path)) else list(long_dir)
+    for d in [d for ld in dirs for d in sorted(glob.glob(f"{ld}/*/*"))]:
+        if tuple(d.split("/")[-2:]) in seen:
+            continue
+        seen.add(tuple(d.split("/")[-2:]))
         if not os.path.exists(f"{d}/run.csv"):
             continue  # interrupted run
         phase, run_name = d.split("/")[-2], d.split("/")[-1]
@@ -113,6 +111,23 @@ def short_gap_curve(campaign_dir):
     df = load(campaign_dir, phases=("ref", "curve"), only_app="gap")
     df = df[df.threads == 4]
     return df[df.phase == "curve"].groupby("limit_pct")[["slow", "dram_saved"]].median().sort_index(ascending=False)
+
+
+def write_summary(df, gap_short, path=SUMMARY):
+    """Save the runs (without folder paths) and GAP's short fixed-limit curve to one CSV (phase "short-curve")."""
+    short = gap_short.reset_index().assign(phase="short-curve", app="gap", threads=4)
+    pd.concat([df.drop(columns="dir"), short], ignore_index=True).to_csv(path, index=False)
+
+
+def runs(raw_dirs=None, short_dir=SHORT_DIR):
+    """(df, gap_short): from the summary CSV, or from the raw long runs in raw_dirs (one folder or a list).
+    GAP's fixed limits come from the short Part 1 runs (short_dir/ref, short_dir/curve), or the CSV if absent."""
+    s = pd.read_csv(SUMMARY)
+    gap_short = s[s.phase == "short-curve"].set_index("limit_pct")[["slow", "dram_saved"]].sort_index(ascending=False)
+    if raw_dirs is None:
+        return s[s.phase != "short-curve"].reset_index(drop=True), gap_short
+    has_short = Path(short_dir, "curve").is_dir() and Path(short_dir, "ref").is_dir()
+    return load(raw_dirs), short_gap_curve(short_dir) if has_short else gap_short  # Part 1 runs, else the CSV
 
 
 def summary(df, phase, app, cfg=None):

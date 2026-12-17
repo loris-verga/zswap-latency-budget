@@ -60,16 +60,21 @@ are described in [experiments/workloads/README.md](experiments/workloads/README.
 
 ## Part 2 (controller)
 
-1. **Runs**, from `experiments/`, in tmux (the modes of `final.sh` are described at its top):
+The controller (`experiments/controller.py`) lowers each cgroup's `memory.high` while its memory PSI stays under a
+threshold derived from a slowdown target, and raises it when PSI goes above; `python3 controller.py --help` lists its
+options. The final settings are `FINAL` at the top of `experiments/controller_runs.sh`.
+
+1. **Runs**, from `experiments/`, in tmux (about 9 h; a run already done is skipped):
    ```bash
-   sudo HOME=$HOME bash night.sh        # references, fixed limits, first controller
-   sudo HOME=$HOME bash final.sh probe  # the final controller
+   tmux new -s ctrl 'sudo HOME=$HOME bash controller_runs.sh 2>&1 | tee -a ../results/controller_runs.log'
    ```
-2. **Figures**, from the repository root, in `analysis/figures/controller/`:
-   ```bash
-   python3 analysis/figs.py
-   python3 analysis/cost.py
-   ```
+   Baselines (no limit, fixed limits, together), the final controller at targets 5, 10 and 25 % (alone, together,
+   synthetic workloads) and the variant with the pages brought back as a second input (`--signal both`).
+2. **Analysis**: `analysis/controller.ipynb` makes the controller figures of the report in
+   `analysis/figures/controller/` and prints the numbers of the text. It reads `results/controller_runs.csv`
+   (one row per run, in git); set `RAW` at its top to read raw runs from `controller_runs.sh` instead
+   (GAP's fixed limits then come from the Part 1 runs, or from the CSV if they are absent). The script reruns only
+   the final controller: the earlier versions (versions figure, fit of k) are in the CSV only.
 
 ## Project structure
 
@@ -85,15 +90,16 @@ are described in [experiments/workloads/README.md](experiments/workloads/README.
 │   ├── run_apps.py                <- Runs workloads in their cgroups, with the trace
 │   ├── campaign.py                <- All the runs of the report, by phase
 │   ├── controller.py              <- The controller: memory.high from PSI
-│   ├── night.sh, final.sh         <- Runs of the controller evaluation
+│   ├── controller_runs.sh         <- Runs of the controller evaluation
 │   ├── overhead.sh                <- Cost of the trace on the mock workload
 │   └── workloads                  <- memcached, DuckDB, GAP and synthetic workloads
 ├── analysis
 │   ├── workload_analysis.ipynb    <- Part 1: the three workloads
 │   ├── validation.ipynb           <- Part 1: validation of the trace
 │   ├── overhead.ipynb             <- Part 1: cost of the trace
-│   ├── long_runs.py, figs.py, cost.py  <- Part 2: figures of the controller
+│   ├── controller.ipynb           <- Part 2: figures and numbers of the controller
+│   ├── long_runs.py               <- Part 2: loads the long runs (slowdown, memory saved)
 │   └── figures
-├── results                        
+├── results                        <- controller_runs.csv: summary of the controller runs
 └── vm                             <- VM images and disks
 ```

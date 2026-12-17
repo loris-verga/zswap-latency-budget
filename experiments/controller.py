@@ -24,7 +24,7 @@ Every --period seconds, for each cgroup: ratio = PSI of the last period / thresh
 memory.high = memory.high x (1 - step) ^ (1 - ratio): no pressure lowers it by one step, the threshold keeps it,
 twice the threshold undoes one lowering. A ratio of 2 also starts a pause with no lowering.
 
-Our final implementation uses defaut parameters: --target 0.10 / --k 2.2 / --step 0.12 / --period 6
+The final controller runs with --k 2.2 --step 0.12 --pause 60 --max-pause 240 (FINAL in controller_runs.sh); the code defaults differ
 """
 import argparse
 import csv
